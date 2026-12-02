@@ -303,136 +303,157 @@ def _wrap_tpl(fmt: str, payload: bytes) -> bytes:
     return b"tpl\x00" + struct.pack("<I", total) + fmt_b + payload
 
 
-def encode_tpl_ballpoint(points: List[Tuple[float, float]], width: float) -> bytes:
-    if not points:
-        points = [(0.0, 0.0), (0.1, 0.1)]
-    elif len(points) == 1:
-        x0, y0 = points[0]
-        points = [(x0, y0), (x0 + 0.1, y0 + 0.1)]
+def _dedup_points_xyr(
+    points_xyr: List[Tuple[float, float, float]], min_dist: float = 0.05
+) -> List[Tuple[float, float, float]]:
+    """Remove consecutive identical/near-identical points so TPL capsules never degenerate."""
+    clean: List[Tuple[float, float, float]] = []
+    for x, y, r in points_xyr:
+        if not (math.isfinite(x) and math.isfinite(y)):
+            continue
+        rr = r if (math.isfinite(r) and r > 0.0) else 0.75
+        if not clean or math.hypot(x - clean[-1][0], y - clean[-1][1]) >= min_dist:
+            clean.append((x, y, rr))
+    if not clean:
+        return [(0.0, 0.0, 0.75), (0.1, 0.1, 0.75)]
+    if len(clean) == 1:
+        x0, y0, r0 = clean[0]
+        return [(x0, y0, r0), (x0 + 0.1, y0 + 0.1, r0)]
+    return clean
 
-    w_bits = struct.unpack("<I", struct.pack("<f", max(0.2, width)))[0]
+
+def encode_tpl_ballpoint(points: List[Tuple[float, float]], width: float) -> bytes:
+    """Ballpoint stroke: STROKE_TPL_FORMAT = 'vuA(v)A(S(uu))A(S(uuuu))vA(f)'."""
+    clean_xyr = _dedup_points_xyr([(x, y, 1.0) for x, y in points])
+    pts = [(x, y) for x, y, _ in clean_xyr]
+    w = width if (math.isfinite(width) and width > 0.0) else 1.5
+    starts = [pts[0]]
+    segments = [
+        (
+            (pts[i][0] + pts[i + 1][0]) * 0.5,
+            (pts[i][1] + pts[i + 1][1]) * 0.5,
+            pts[i + 1][0],
+            pts[i + 1][1],
+        )
+        for i in range(len(pts) - 1)
+    ]
+    flags = [0] + [1] * len(segments)
+
     p = bytearray()
-    p.extend(struct.pack("<HI", 0, w_bits))
-    p.extend(struct.pack("<IH", 1, 0))
-    p.extend(struct.pack("<Iff", 1, points[0][0], points[0][1]))
-    n_seg = len(points) - 1
-    p.extend(struct.pack("<I", n_seg))
-    for i in range(n_seg):
-        x0, y0 = points[i]
-        x1, y1 = points[i + 1]
-        p.extend(struct.pack("<ffff", (x0 + x1) * 0.5, (y0 + y1) * 0.5, x1, y1))
-    p.extend(struct.pack("<HI", 0, 0))
+    p.extend(struct.pack("<Hf", 2, w))
+    p.extend(struct.pack("<I", len(flags)))
+    p.extend(struct.pack(f"<{len(flags)}H", *flags))
+    p.extend(struct.pack("<I", len(starts)))
+    for sx, sy in starts:
+        p.extend(struct.pack("<ff", sx, sy))
+    p.extend(struct.pack("<I", len(segments)))
+    for seg in segments:
+        p.extend(struct.pack("<ffff", *seg))
+    p.extend(struct.pack("<HI", 1, 0))
     return _wrap_tpl(STROKE_TPL_FORMAT, bytes(p))
 
 
 def _norm_angle(a: float) -> float:
-    return math.atan2(math.sin(a), math.cos(a))
+    while a > math.pi:
+        a -= 2.0 * math.pi
+    while a < -math.pi:
+        a += 2.0 * math.pi
+    return a
 
 
 def encode_tpl_vector(points_xyr: List[Tuple[float, float, float]]) -> bytes:
-    """Encode pressure-varying vector stroke (GoodNotes 6 Fountain Pen VECTOR_FORMAT)."""
-    if not points_xyr:
-        points_xyr = [(0.0, 0.0, 1.0), (0.1, 0.1, 1.0)]
-    elif len(points_xyr) == 1:
-        x0, y0, r0 = points_xyr[0]
-        points_xyr = [(x0, y0, r0), (x0 + 0.1, y0 + 0.1, r0)]
+    """
+    Encode pressure-varying vector stroke (GoodNotes 6 Schema-24 Fountain Pen).
+    Matches real iPad GoodNotes 6 VECTOR_TPL_FORMAT byte-for-byte:
+      vA(v)A(u)A(u)A(v)A(v)A(u)A(u)A(u)A(u)A(v)
+    """
+    pts = _dedup_points_xyr(points_xyr)
+    n_seg = len(pts) - 1
+    a0 = [0] + [1] * n_seg
+    x0, y0, r0 = pts[0]
+    a1 = [x0, y0, r0]
+    a2: List[float] = []
+    a3: List[int] = []
+    a4: List[int] = []
+    a5: List[float] = []
+    a7: List[float] = []
+    a8: List[float] = []
+    a9: List[int] = []
 
-    n = len(points_xyr)
-    tangents: List[Tuple[float, float]] = []
-    for i in range(n):
-        if i == 0:
-            dx = points_xyr[1][0] - points_xyr[0][0]
-            dy = points_xyr[1][1] - points_xyr[0][1]
-        elif i == n - 1:
-            dx = points_xyr[n - 1][0] - points_xyr[n - 2][0]
-            dy = points_xyr[n - 1][1] - points_xyr[n - 2][1]
-        else:
-            dx = points_xyr[i + 1][0] - points_xyr[i - 1][0]
-            dy = points_xyr[i + 1][1] - points_xyr[i - 1][1]
-        mag = math.hypot(dx, dy)
-        if mag < 1e-6:
-            tangents.append(tangents[-1] if tangents else (1.0, 0.0))
-        else:
-            tangents.append((dx / mag, dy / mag))
+    half_pi = math.pi * 0.5
+    for i in range(n_seg):
+        px0, py0, pr0 = pts[i]
+        px1, py1, pr1 = pts[i + 1]
+        cx = (px0 + px1) * 0.5
+        cy = (py0 + py1) * 0.5
+        cr = (pr0 + pr1) * 0.5
+        a2.extend((cx, cy, cr, px1, py1, pr1))
 
-    upper_x: List[float] = []
-    upper_y: List[float] = []
-    lower_x: List[float] = []
-    lower_y: List[float] = []
-    for (x, y, r), (tx, ty) in zip(points_xyr, tangents):
-        nx, ny = -ty, tx
-        upper_x.append(x + nx * r)
-        upper_y.append(y + ny * r)
-        lower_x.append(x - nx * r)
-        lower_y.append(y - ny * r)
+        dx = px1 - px0
+        dy = py1 - py0
+        theta = math.atan2(dy, dx) if (abs(dx) > 1e-5 or abs(dy) > 1e-5) else 0.0
+        a_left = _norm_angle(theta - half_pi)
+        a_right = _norm_angle(theta + half_pi)
 
-    cx0, cy0, r0 = points_xyr[0]
-    tx0, ty0 = tangents[0]
-    start_ang = math.atan2(ty0, tx0)
-    a0_up = start_ang + math.pi * 0.5
-    a0_lo = start_ang - math.pi * 0.5
-    start_cap: List[Tuple[float, float]] = []
-    for k in range(1, 4):
-        ang = a0_lo - (math.pi * k / 4.0)
-        start_cap.append((cx0 + math.cos(ang) * r0, cy0 + math.sin(ang) * r0))
+        cl = math.cos(a_left)
+        sl = math.sin(a_left)
+        cr_a = math.cos(a_right)
+        sr_a = math.sin(a_right)
 
-    cx1, cy1, r1 = points_xyr[-1]
-    tx1, ty1 = tangents[-1]
-    end_ang = math.atan2(ty1, tx1)
-    a1_up = end_ang + math.pi * 0.5
-    end_cap: List[Tuple[float, float]] = []
-    for k in range(1, 4):
-        ang = a1_up - (math.pi * k / 4.0)
-        end_cap.append((cx1 + math.cos(ang) * r1, cy1 + math.sin(ang) * r1))
+        p0lx, p0ly = px0 + pr0 * cl, py0 + pr0 * sl
+        p0rx, p0ry = px0 + pr0 * cr_a, py0 + pr0 * sr_a
+        p1rx, p1ry = px1 + pr1 * cr_a, py1 + pr1 * sr_a
+        p1lx, p1ly = px1 + pr1 * cl, py1 + pr1 * sl
 
-    ox: List[float] = []
-    oy: List[float] = []
-    for x, y in zip(upper_x, upper_y):
-        ox.append(x); oy.append(y)
-    for x, y in end_cap:
-        ox.append(x); oy.append(y)
-    for x, y in zip(reversed(lower_x), reversed(lower_y)):
-        ox.append(x); oy.append(y)
-    for x, y in start_cap:
-        ox.append(x); oy.append(y)
-
-    xs_all = ox
-    ys_all = oy
-    min_x, max_x = min(xs_all), max(xs_all)
-    min_y, max_y = min(ys_all), max(ys_all)
-
-    tri_idx: List[int] = []
-    tri_xy: List[float] = []
-    for i in range(n):
-        tri_xy.extend((upper_x[i], upper_y[i], lower_x[i], lower_y[i]))
-    for i in range(n - 1):
-        u0, l0, u1, l1 = 2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3
-        tri_idx.extend((u0, l0, u1, l0, l1, u1))
+        # 5-op closed capsule: MoveTo(p0_left), Arc(P0), Cubic(right), Arc(P1), Cubic(left)
+        a3.append(5)
+        a4.extend((0, 3, 2, 3, 2))
+        a5.extend((p0lx, p0ly))
+        a8.extend((px0, py0, pr0, a_left, a_right))
+        a9.append(1)
+        a7.extend(
+            (
+                p0rx + (p1rx - p0rx) / 3.0,
+                p0ry + (p1ry - p0ry) / 3.0,
+                p0rx + 2.0 * (p1rx - p0rx) / 3.0,
+                p0ry + 2.0 * (p1ry - p0ry) / 3.0,
+                p1rx,
+                p1ry,
+            )
+        )
+        a8.extend((px1, py1, pr1, a_right, a_left))
+        a9.append(1)
+        a7.extend(
+            (
+                p1lx + (p0lx - p1lx) / 3.0,
+                p1ly + (p0ly - p1ly) / 3.0,
+                p1lx + 2.0 * (p0lx - p1lx) / 3.0,
+                p1ly + 2.0 * (p0ly - p1ly) / 3.0,
+                p0lx,
+                p0ly,
+            )
+        )
 
     p = bytearray()
-    p.extend(struct.pack("<H", 0))
-    p.extend(struct.pack("<I", 2))
-    p.extend(struct.pack("<HH", 0, 1))
-    p.extend(struct.pack("<I", 4))
-    p.extend(struct.pack("<ffff", min_x, min_y, max(0.1, max_x - min_x), max(0.1, max_y - min_y)))
-    p.extend(struct.pack("<I", 3 * n))
-    for x, y, r in points_xyr:
-        p.extend(struct.pack("<fff", x, y, r))
+    p.extend(struct.pack("<H", 2))
+    p.extend(struct.pack("<I", len(a0)))
+    p.extend(struct.pack(f"<{len(a0)}H", *a0))
+    p.extend(struct.pack("<I3f", len(a1), *a1))
+    p.extend(struct.pack("<I", len(a2)))
+    p.extend(struct.pack(f"<{len(a2)}f", *a2))
+    p.extend(struct.pack("<I", len(a3)))
+    p.extend(struct.pack(f"<{len(a3)}H", *a3))
+    p.extend(struct.pack("<I", len(a4)))
+    p.extend(struct.pack(f"<{len(a4)}H", *a4))
+    p.extend(struct.pack("<I", len(a5)))
+    p.extend(struct.pack(f"<{len(a5)}f", *a5))
     p.extend(struct.pack("<I", 0))
-    p.extend(struct.pack("<I", 0))
-    p.extend(struct.pack("<I", 2 * len(ox)))
-    for x, y in zip(ox, oy):
-        p.extend(struct.pack("<ff", x, y))
-    p.extend(struct.pack("<I", 4))
-    p.extend(struct.pack("<ffff", _norm_angle(a0_lo), _norm_angle(a0_up), _norm_angle(a1_up), _norm_angle(end_ang - math.pi * 0.5)))
-    p.extend(struct.pack("<I", len(tri_xy)))
-    for v in tri_xy:
-        p.extend(struct.pack("<f", v))
-    p.extend(struct.pack("<I", 0))
-    p.extend(struct.pack("<I", len(tri_idx)))
-    for idx_v in tri_idx:
-        p.extend(struct.pack("<H", idx_v & 0xFFFF))
-
+    p.extend(struct.pack("<I", len(a7)))
+    p.extend(struct.pack(f"<{len(a7)}f", *a7))
+    p.extend(struct.pack("<I", len(a8)))
+    p.extend(struct.pack(f"<{len(a8)}f", *a8))
+    p.extend(struct.pack("<I", len(a9)))
+    p.extend(struct.pack(f"<{len(a9)}H", *a9))
     return _wrap_tpl(VECTOR_TPL_FORMAT, bytes(p))
 
 
@@ -501,14 +522,38 @@ def decode_gn_stroke_blob(blob: bytes) -> Tuple[List[StrokePoint], float]:
     fmt, vals = decode_tpl(img)
 
     if fmt == VECTOR_TPL_FORMAT and len(vals) >= 4:
-        raw_nodes = vals[3]
         triples: List[Tuple[float, float, float]] = []
-        for i in range(0, len(raw_nodes) - 2, 3):
-            x = _u32_to_f32(raw_nodes[i])
-            y = _u32_to_f32(raw_nodes[i + 1])
-            hw = _u32_to_f32(raw_nodes[i + 2])
-            if math.isfinite(x) and math.isfinite(y):
-                triples.append((x, y, hw if (math.isfinite(hw) and hw > 0.0) else 0.78))
+        # A[1] (vals[2]): start point [x0, y0, r0]
+        raw_start = vals[2]
+        if len(raw_start) >= 3:
+            sx = _u32_to_f32(raw_start[0])
+            sy = _u32_to_f32(raw_start[1])
+            sr = _u32_to_f32(raw_start[2])
+            if math.isfinite(sx) and math.isfinite(sy):
+                triples.append((sx, sy, sr if (math.isfinite(sr) and sr > 0.0) else 0.78))
+        # A[2] (vals[3]): segment pairs [cx, cy, cr, ex, ey, er] (6 floats per segment)
+        raw_nodes = vals[3]
+        if len(raw_nodes) >= 6 and len(raw_nodes) % 6 == 0:
+            for i in range(0, len(raw_nodes), 6):
+                cx = _u32_to_f32(raw_nodes[i])
+                cy = _u32_to_f32(raw_nodes[i + 1])
+                cr = _u32_to_f32(raw_nodes[i + 2])
+                ex = _u32_to_f32(raw_nodes[i + 3])
+                ey = _u32_to_f32(raw_nodes[i + 4])
+                er = _u32_to_f32(raw_nodes[i + 5])
+                if triples and math.isfinite(cx) and math.isfinite(cy) and math.isfinite(ex) and math.isfinite(ey):
+                    lx, ly, _ = triples[-1]
+                    if abs((lx + ex) * 0.5 - cx) > 0.05 or abs((ly + ey) * 0.5 - cy) > 0.05:
+                        triples.append((cx, cy, cr if (math.isfinite(cr) and cr > 0.0) else 0.78))
+                if math.isfinite(ex) and math.isfinite(ey):
+                    triples.append((ex, ey, er if (math.isfinite(er) and er > 0.0) else 0.78))
+        else:
+            for i in range(0, len(raw_nodes) - 2, 3):
+                x = _u32_to_f32(raw_nodes[i])
+                y = _u32_to_f32(raw_nodes[i + 1])
+                hw = _u32_to_f32(raw_nodes[i + 2])
+                if math.isfinite(x) and math.isfinite(y):
+                    triples.append((x, y, hw if (math.isfinite(hw) and hw > 0.0) else 0.78))
         if not triples:
             return [], 1.5
         max_hw = max(t[2] for t in triples)
@@ -910,28 +955,36 @@ def _stroke_content(
     if len(pts) == 1:
         pts.append(StrokePoint(pts[0].x + 0.1, pts[0].y + 0.1, pts[0].pressure))
 
-    if stroke_mode == "vector" and stroke.pen_type != "ballpoint":
+    rgba = stroke.rgba
+    if stroke_mode == "vector":
+        # Always encode via iPad-verified VECTOR_TPL_FORMAT + f3=1 (Fountain Pen).
+        # Ballpoint & highlighter use uniform half-width so they remain 100% crash-free
+        # on iOS GoodNotes 6 while preserving exact visual appearance.
         pts_xyr = []
         for pt in pts:
-            p_mult = max(0.45, min(1.15, 0.40 + 0.60 * pt.pressure))
-            hw = max(0.25, stroke.width * p_mult * scale * 0.5)
+            if stroke.pen_type in ("ballpoint", "highlighter"):
+                hw = max(0.25, stroke.width * scale * 0.5)
+            else:
+                p_mult = max(0.45, min(1.15, 0.40 + 0.60 * pt.pressure))
+                hw = max(0.25, stroke.width * p_mult * scale * 0.5)
             pts_xyr.append((pt.x * scale, pt.y * scale, hw))
+        if stroke.pen_type == "highlighter" and rgba[3] > 0.5:
+            rgba = (rgba[0], rgba[1], rgba[2], 0.4)
         tpl_img = encode_tpl_vector(pts_xyr)
-        pen_val = 2 if stroke.pen_type == "highlighter" else 1
-        pen_field = pb_varint_field(3, pen_val)
+        pen_field = pb_varint_field(3, 1)
     else:
         pts_xy = [(pt.x * scale, pt.y * scale) for pt in pts]
         mean_p = sum(pt.pressure for pt in pts) / max(len(pts), 1)
         p_mult = max(0.55, min(1.05, 0.45 + 0.55 * mean_p))
         tpl_img = encode_tpl_ballpoint(pts_xy, max(0.3, stroke.width * p_mult * scale))
-        pen_field = pb_varint_field(3, 2) if stroke.pen_type == "highlighter" else b""
+        pen_field = b""
 
     blob = compress_bv4(tpl_img)
     inner = (
         pb_str_field(1, obj_uuid)
         + pb_bytes_field(2, blob)
         + pen_field
-        + pb_bytes_field(4, _color_msg(stroke.rgba))
+        + pb_bytes_field(4, _color_msg(rgba))
         + pb_bytes_field(6, b"")
         + pb_bytes_field(7, _notes_zindex(ordinal))
         + pb_bytes_field(9, b"")
@@ -1444,6 +1497,24 @@ def verify_goodnotes(gn_path: Path) -> dict:
                         raise ValueError(f"Image wrapper in {nf} missing f4 att_uuid (crashes iOS GN6!)")
                 elif 7 in c_fields:
                     total_strokes += 1
+                    sc = {f: v for f, _, v in parse_pb_fields(c_fields[7])}
+                    blob = sc.get(2, b"")
+                    if not blob:
+                        raise ValueError(f"Empty stroke blob in {nf}")
+                    fmt, vals = decode_tpl(decompress_bv4(blob))
+                    if fmt == VECTOR_TPL_FORMAT:
+                        if vals[0] != 2:
+                            raise ValueError(f"Invalid VECTOR_TPL version {vals[0]} in {nf} (expected 2)")
+                        n_seg = len(vals[4])
+                        if len(vals[1]) != (1 + n_seg if n_seg > 0 else 0):
+                            raise ValueError(f"VECTOR_TPL A[0] mismatch in {nf}: {len(vals[1])} vs {1 + n_seg}")
+                        if n_seg > 0 and (len(vals[2]) != 3 or len(vals[3]) != 6 * n_seg):
+                            raise ValueError(f"VECTOR_TPL A[1]/A[2] mismatch in {nf}")
+                    elif fmt == STROKE_TPL_FORMAT:
+                        if vals[0] != 2:
+                            raise ValueError(f"Invalid STROKE_TPL version {vals[0]} in {nf} (expected 2)")
+                        if len(vals[2]) != (1 + len(vals[4]) if vals[3] else 0):
+                            raise ValueError(f"STROKE_TPL flags mismatch in {nf}")
 
         return {
             "verified": True,

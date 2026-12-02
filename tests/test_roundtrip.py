@@ -272,6 +272,37 @@ class TestSixWayConversion(unittest.TestCase):
         self.assertTrue(batch["ok"])
         self.assertGreaterEqual(batch["succeeded"], 2)
 
+    def test_goodnotes_degenerate_and_ballpoint_strokes(self) -> None:
+        """Regression test: 6 identical points & ballpoint strokes must produce valid Schema-24 TPL."""
+        dup_stroke = Stroke(
+            pen_type="fountain",
+            rgba=(0.8, 0.1, 0.1, 1.0),
+            width=5.0,
+            points=[StrokePoint(100.0, 200.0, 0.6)] * 6,
+        )
+        bp_stroke = Stroke(
+            pen_type="ballpoint",
+            rgba=(0.0, 0.0, 0.0, 1.0),
+            width=3.5,
+            points=[
+                StrokePoint(50.0, 50.0, 0.5),
+                StrokePoint(50.0, 50.0, 0.5),
+                StrokePoint(120.0, 90.0, 0.5),
+                StrokePoint(200.0, 140.0, 0.5),
+            ],
+        )
+        doc = NoteDocument(
+            title="Degenerate Regression",
+            pages=[NotePage(page_number=1, width=1000.0, height=1414.0, strokes=[dup_stroke, bp_stroke])],
+        )
+        out_vec = self.tmp / "reg_vec.goodnotes"
+        write_document(doc, out_vec, target_format="goodnotes", stroke_mode="vector")
+        self.assertTrue(verify_file(out_vec, fmt="goodnotes")["ok"])
+
+        out_bp = self.tmp / "reg_bp.goodnotes"
+        write_document(doc, out_bp, target_format="goodnotes", stroke_mode="ballpoint")
+        self.assertTrue(verify_file(out_bp, fmt="goodnotes")["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()
