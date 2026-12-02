@@ -303,6 +303,36 @@ class TestSixWayConversion(unittest.TestCase):
         write_document(doc, out_bp, target_format="goodnotes", stroke_mode="ballpoint")
         self.assertTrue(verify_file(out_bp, fmt="goodnotes")["ok"])
 
+    def test_goodnotes_image_below_stroke_zindex(self) -> None:
+        """Regression test: floating images must have strictly lower z-index rank than strokes."""
+        import zipfile
+        from inkbridge.formats.goodnotes import iter_length_delimited, parse_pb_fields
+
+        out_gn = self.tmp / "zorder.goodnotes"
+        write_document(self.doc, out_gn, target_format="goodnotes")
+        self.assertTrue(verify_file(out_gn, fmt="goodnotes")["ok"])
+
+        with zipfile.ZipFile(out_gn, "r") as z:
+            note_blobs = [n for n in z.namelist() if n.startswith("notes/")]
+            checked = False
+            for nf in note_blobs:
+                recs = list(iter_length_delimited(z.read(nf)))
+                img_ranks, str_ranks = [], []
+                for i in range(0, len(recs), 2):
+                    c = {f: v for f, _, v in parse_pb_fields(recs[i + 1])}
+                    if 1 in c:
+                        ic = {f: v for f, _, v in parse_pb_fields(c[1])}
+                        entry = dict((sf, sv) for sf, _, sv in parse_pb_fields(parse_pb_fields(ic[5])[0][2]))
+                        img_ranks.append(entry.get(1, 0))
+                    elif 7 in c:
+                        sc = {f: v for f, _, v in parse_pb_fields(c[7])}
+                        entry = dict((sf, sv) for sf, _, sv in parse_pb_fields(parse_pb_fields(sc[7])[0][2]))
+                        str_ranks.append(entry.get(1, 0))
+                if img_ranks and str_ranks:
+                    checked = True
+                    self.assertLess(max(img_ranks), min(str_ranks))
+            self.assertTrue(checked, "Expected at least one page with both images and strokes")
+
 
 if __name__ == "__main__":
     unittest.main()

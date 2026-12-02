@@ -927,7 +927,18 @@ def _color_msg(rgba: Tuple[float, float, float, float]) -> bytes:
 
 
 def _notes_zindex(ordinal: int) -> bytes:
-    return pb_varint_field(1, ZINDEX_BATCH) + pb_varint_field(2, ordinal) + pb_varint_field(3, 1)
+    """
+    Encode real GoodNotes 6 Schema-24 z-index CRDT rank:
+      message ZIndex { Entry f1 = 1; }
+      message Entry  { uint32 rank = 1; uint32 tie = 2; }  // rank omitted when 0 (proto3)
+    Higher rank renders on top (images emitted first with lower rank, strokes on top).
+    """
+    rank = max(0, ordinal - 1)
+    tie = (ZINDEX_BATCH + ordinal * 2654435761) & 0xFFFFFFFF
+    if tie == 0:
+        tie = 1
+    entry = (pb_varint_field(1, rank) if rank > 0 else b"") + pb_varint_field(2, tie)
+    return pb_bytes_field(1, entry)
 
 
 def _wrapper_rec(obj_uuid: str, clock: bytes, ordinal: int, att_uuid: Optional[str] = None) -> bytes:
@@ -1495,9 +1506,18 @@ def verify_goodnotes(gn_path: Path) -> dict:
                     total_images += 1
                     if 4 not in w_fields:
                         raise ValueError(f"Image wrapper in {nf} missing f4 att_uuid (crashes iOS GN6!)")
+                    ic = {f: (wt, v) for f, wt, v in parse_pb_fields(c_fields[1])}
+                    if 5 in ic and ic[5][0] == 2:
+                        zf = parse_pb_fields(ic[5][1])
+                        if not zf or zf[0][0] != 1 or zf[0][1] != 2:
+                            raise ValueError(f"Invalid image zindex wire format in {nf}")
                 elif 7 in c_fields:
                     total_strokes += 1
                     sc = {f: v for f, _, v in parse_pb_fields(c_fields[7])}
+                    if 7 in sc:
+                        zf = parse_pb_fields(sc[7])
+                        if not zf or zf[0][0] != 1 or zf[0][1] != 2:
+                            raise ValueError(f"Invalid stroke zindex wire format in {nf}")
                     blob = sc.get(2, b"")
                     if not blob:
                         raise ValueError(f"Empty stroke blob in {nf}")
