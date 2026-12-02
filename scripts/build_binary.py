@@ -75,7 +75,7 @@ def build_gui() -> None:
         "pypdf",
     ]
     if sys_name == "Darwin":
-        cmd += ["--name", "InkBridge", "--osx-bundle-identifier", "io.github.inkbridge.app"]
+        cmd += ["--name", "InkBridge-GUI", "--osx-bundle-identifier", "io.github.inkbridge.app"]
     elif sys_name == "Windows":
         cmd += ["--onefile", "--name", "InkBridge-GUI"]
     else:

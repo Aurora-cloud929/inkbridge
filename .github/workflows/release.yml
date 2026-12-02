@@ -62,7 +62,7 @@ jobs:
         run: |
           mkdir -p release_out
           cp dist/inkbridge release_out/inkbridge-${{ matrix.target }}
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent InkBridge.app ../release_out/InkBridge-GUI-${{ matrix.target }}.app.zip)
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent InkBridge-GUI.app ../release_out/InkBridge-GUI-${{ matrix.target }}.app.zip)
           tar -czf release_out/InkBridge-CLI-${{ matrix.target }}.tar.gz -C dist inkbridge
 
       - name: Package artifacts (Linux)
