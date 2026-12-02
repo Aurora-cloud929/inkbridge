@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "inkbridge"
+version = "0.1.0"
+description = "Lossless 6-way editable handwriting notebook converter: Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in) — CLI, desktop app, and universal AI Agent Skill."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+keywords = [
+    "hinote",
+    "goodnotes",
+    "notein",
+    "huawei-notes",
+    "handwriting",
+    "converter",
+    "ai-skill",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Utilities",
+]
+dependencies = [
+    "pypdf>=4.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pyinstaller>=6.0",
+]
+
+[project.scripts]
+inkbridge = "inkbridge.cli:main"
+inkbridge-gui = "inkbridge.gui:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

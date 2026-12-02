@@ -1,0 +1,289 @@
+"""
+Command-line interface for InkBridge.
+
+Designed for both humans and AI agents (Antigravity, Codex, DeepSeekharness,
+OpenCode, Claude Code) with deterministic exit codes and `--json` output.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import traceback
+from pathlib import Path
+from typing import List, Optional
+
+from . import __version__, convert, inspect_file, verify_file
+from .formats import FORMAT_EXTENSIONS, detect_format, normalize_format
+
+
+def _parse_pages(spec: Optional[str]) -> Optional[List[int]]:
+    if not spec:
+        return None
+    out: List[int] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo, hi = part.split("-", 1)
+            a, b = int(lo), int(hi)
+            out.extend(range(min(a, b), max(a, b) + 1))
+        else:
+            out.append(int(part))
+    return sorted(set(out))
+
+
+def _print_result(data: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+    if "items" in data:
+        # Batch report
+        print(
+            f"[inkbridge batch] {data['succeeded']}/{data['total']} succeeded "
+            f"({data['failed']} failed) -> {data['output_dir']}"
+        )
+        for item in data["items"]:
+            if item.get("ok"):
+                st = item.get("stats", {})
+                print(
+                    f"  OK  {Path(item['input_path']).name} -> {Path(item['output_path']).name} "
+                    f"(pages={st.get('pages')}, strokes={st.get('strokes')}, "
+                    f"images={st.get('images')}, pdf_bg={st.get('pdf_bg_pages')}, "
+                    f"{st.get('size_mb')} MB)"
+                )
+            else:
+                print(f"  ERR {item.get('input_path')}: {item.get('error')}")
+        return
+    if "stats" in data:
+        st = data["stats"]
+        print(
+            f"[inkbridge] {data['source_format']} -> {data['target_format']} OK ({data['elapsed_s']}s)\n"
+            f"  Input : {data['input_path']}\n"
+            f"  Output: {data['output_path']} ({st.get('size_mb')} MB)\n"
+            f"  Stats : pages={st.get('pages')}, strokes={st.get('strokes')}, "
+            f"images={st.get('images')}, pdf_bg={st.get('pdf_bg_pages')}"
+        )
+        if data.get("warnings"):
+            print("  Warnings:")
+            for w in data["warnings"]:
+                print(f"    - {w}")
+        return
+    if "pages" in data and "path" in data:
+        print(
+            f"[inkbridge inspect] {data['path']}\n"
+            f"  Format   : {data['format']}\n"
+            f"  Title    : {data['title']}\n"
+            f"  Pages    : {data['pages']} (pdf_bg={data['pdf_bg_pages']}, bg_img={data['bg_image_pages']})\n"
+            f"  Content  : strokes={data['strokes']} ({data['points']} pts), "
+            f"images={data['images']}, pdfs={data['pdf_attachments']}\n"
+            f"  File size: {data['size_mb']} MB"
+        )
+        if data.get("warnings"):
+            print("  Warnings:")
+            for w in data["warnings"]:
+                print(f"    - {w}")
+        return
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _cmd_convert(args: argparse.Namespace) -> int:
+    pages = _parse_pages(args.pages)
+    res = convert(
+        args.input,
+        args.to,
+        args.output,
+        source_format=args.from_format,
+        title=args.title,
+        pages=pages,
+        stroke_mode=args.stroke_mode,
+        image_mode=args.image_mode,
+        include_images=not args.no_images,
+        verify=not args.no_verify,
+    )
+    _print_result(res, args.json)
+    return 0
+
+
+def _cmd_batch(args: argparse.Namespace) -> int:
+    in_dir = Path(args.input_dir).expanduser().resolve()
+    if not in_dir.is_dir():
+        raise FileNotFoundError(f"Input directory not found: {in_dir}")
+    out_dir = Path(args.output_dir).expanduser().resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dst_fmt = normalize_format(args.to)
+    ext = FORMAT_EXTENSIONS[dst_fmt]
+
+    patterns = ("*.hinote", "*.hinote.bin", "*.goodnotes", "*.in")
+    files: List[Path] = []
+    it = in_dir.rglob("*") if args.recursive else in_dir.iterdir()
+    for p in sorted(it):
+        if not p.is_file():
+            continue
+        low = p.name.lower()
+        if any(low.endswith(pat[1:]) for pat in patterns):
+            files.append(p)
+
+    items = []
+    succeeded = 0
+    failed = 0
+    for f in files:
+        try:
+            src_fmt = detect_format(f)
+            if src_fmt == dst_fmt and not args.allow_same_format:
+                continue
+            rel = f.relative_to(in_dir)
+            stem = rel.name
+            for suf in (".hinote.bin", ".hinote", ".goodnotes", ".in"):
+                if stem.lower().endswith(suf):
+                    stem = stem[: -len(suf)]
+                    break
+            target_out = out_dir / rel.with_name(f"{stem}{ext}")
+            target_out.parent.mkdir(parents=True, exist_ok=True)
+            res = convert(
+                f,
+                dst_fmt,
+                target_out,
+                stroke_mode=args.stroke_mode,
+                image_mode=args.image_mode,
+                include_images=not args.no_images,
+                verify=not args.no_verify,
+            )
+            items.append(res)
+            succeeded += 1
+        except Exception as exc:
+            items.append({"ok": False, "input_path": str(f), "error": str(exc)})
+            failed += 1
+
+    report = {
+        "ok": failed == 0,
+        "target_format": dst_fmt,
+        "input_dir": str(in_dir),
+        "output_dir": str(out_dir),
+        "total": len(items),
+        "succeeded": succeeded,
+        "failed": failed,
+        "items": items,
+    }
+    _print_result(report, args.json)
+    return 0 if failed == 0 else 2
+
+
+def _cmd_inspect(args: argparse.Namespace) -> int:
+    res = inspect_file(args.input, fmt=args.format)
+    _print_result(res, args.json)
+    return 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    res = verify_file(args.input, fmt=args.format)
+    _print_result(res, args.json)
+    return 0 if res.get("ok") else 1
+
+
+def _cmd_gui(_args: argparse.Namespace) -> int:
+    from .gui import main as gui_main
+
+    return gui_main()
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="inkbridge",
+        description=(
+            "InkBridge — Lossless 6-way editable handwriting notebook converter:\n"
+            "Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in)"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("-V", "--version", action="version", version=f"inkbridge {__version__}")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    # convert
+    c = sub.add_parser("convert", help="Convert a single notebook file")
+    c.add_argument("input", help="Input file (.hinote, .hinote.bin, .goodnotes, .in)")
+    c.add_argument(
+        "--to",
+        required=True,
+        help="Target format: hinote | goodnotes | notein (aliases: gn, in, huawei)",
+    )
+    c.add_argument("-o", "--output", help="Output file path (defaults next to input)")
+    c.add_argument("--from", dest="from_format", help="Override auto-detected source format")
+    c.add_argument("--title", help="Override document title")
+    c.add_argument("--pages", help="1-based page filter, e.g. '1,3-5'")
+    c.add_argument(
+        "--stroke-mode",
+        choices=("vector", "ballpoint"),
+        default="vector",
+        help="GoodNotes stroke rendering mode (default: vector with pressure)",
+    )
+    c.add_argument(
+        "--image-mode",
+        choices=("native", "pdf"),
+        default="native",
+        help="GoodNotes image mode: native editable objects (default) or PDF background",
+    )
+    c.add_argument("--no-images", action="store_true", help="Skip floating images")
+    c.add_argument("--no-verify", action="store_true", help="Skip post-write verification")
+    c.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
+    c.set_defaults(func=_cmd_convert)
+
+    # batch
+    b = sub.add_parser("batch", help="Batch-convert a directory of notebooks")
+    b.add_argument("input_dir", help="Input directory")
+    b.add_argument("--to", required=True, help="Target format: hinote | goodnotes | notein")
+    b.add_argument("-o", "--output-dir", required=True, help="Output directory")
+    b.add_argument("-r", "--recursive", action="store_true", help="Recurse into subdirectories")
+    b.add_argument(
+        "--allow-same-format",
+        action="store_true",
+        help="Also re-encode files already in the target format",
+    )
+    b.add_argument("--stroke-mode", choices=("vector", "ballpoint"), default="vector")
+    b.add_argument("--image-mode", choices=("native", "pdf"), default="native")
+    b.add_argument("--no-images", action="store_true")
+    b.add_argument("--no-verify", action="store_true")
+    b.add_argument("--json", action="store_true")
+    b.set_defaults(func=_cmd_batch)
+
+    # inspect
+    i = sub.add_parser("inspect", help="Inspect pages, strokes, images, and PDFs in a notebook")
+    i.add_argument("input", help="Notebook file path")
+    i.add_argument("--format", help="Override auto-detected format")
+    i.add_argument("--json", action="store_true")
+    i.set_defaults(func=_cmd_inspect)
+
+    # verify
+    v = sub.add_parser("verify", help="Verify structural integrity of a notebook file")
+    v.add_argument("input", help="Notebook file path")
+    v.add_argument("--format", help="Override auto-detected format")
+    v.add_argument("--json", action="store_true")
+    v.set_defaults(func=_cmd_verify)
+
+    # gui
+    g = sub.add_parser("gui", help="Launch the desktop graphical interface")
+    g.set_defaults(func=_cmd_gui)
+
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    as_json = bool(getattr(args, "json", False))
+    try:
+        return int(args.func(args))
+    except Exception as exc:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
+        else:
+            print(f"[inkbridge error] {exc}", file=sys.stderr)
+            if "--debug" in (argv or sys.argv):
+                traceback.print_exc()
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

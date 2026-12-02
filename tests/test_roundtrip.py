@@ -1,0 +1,277 @@
+"""
+Comprehensive synthetic 6-way conversion and round-trip tests for InkBridge.
+Does not rely on any private user files.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import math
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from inkbridge import (
+    ImageElement,
+    NoteDocument,
+    NotePage,
+    PdfBackground,
+    Stroke,
+    StrokePoint,
+    convert,
+    verify_file,
+)
+from inkbridge.formats import FORMAT_EXTENSIONS, read_document, write_document
+from inkbridge.pdf_utils import TINY_WHITE_JPG, colored_blank_pdf, pdf_page_count
+
+
+def _build_synthetic_pdf() -> bytes:
+    """Create a 2-page synthetic vector PDF (page 1 portrait, page 2 landscape)."""
+    from io import BytesIO
+    from pypdf import PdfReader, PdfWriter
+
+    p1 = PdfReader(BytesIO(colored_blank_pdf(595.0, 842.0, (0.98, 0.96, 0.90)))).pages[0]
+    p2 = PdfReader(BytesIO(colored_blank_pdf(842.0, 595.0, (0.90, 0.95, 0.98)))).pages[0]
+    w = PdfWriter()
+    w.add_page(p1)
+    w.add_page(p2)
+    buf = BytesIO()
+    w.write(buf)
+    return buf.getvalue()
+
+
+def _build_rich_document() -> NoteDocument:
+    """
+    Build a 3-page rich canonical NoteDocument containing:
+      - Page 1 (portrait): pure red & pure blue pressure-ramped strokes + rotated floating image
+      - Page 2 (portrait): PDF background page 0 + highlighter stroke
+      - Page 3 (landscape): PDF background page 1 + green pressure stroke + floating image
+    """
+    pdf_bytes = _build_synthetic_pdf()
+    pdf_id = "synth-pdf-001"
+
+    red_stroke = Stroke(
+        pen_type="fountain",
+        rgba=(1.0, 0.0, 0.0, 1.0),  # pure red
+        width=6.0,
+        points=[
+            StrokePoint(100.0, 120.0, 0.25),
+            StrokePoint(200.0, 160.0, 0.60),
+            StrokePoint(320.0, 210.0, 0.95),
+            StrokePoint(420.0, 240.0, 0.35),
+        ],
+    )
+    blue_stroke = Stroke(
+        pen_type="ballpoint",
+        rgba=(0.0, 0.0, 1.0, 1.0),  # pure blue
+        width=5.0,
+        points=[
+            StrokePoint(150.0, 350.0, 0.5),
+            StrokePoint(300.0, 400.0, 0.5),
+            StrokePoint(450.0, 450.0, 0.5),
+        ],
+    )
+    green_stroke = Stroke(
+        pen_type="fountain",
+        rgba=(0.0, 0.8, 0.1, 1.0),
+        width=7.0,
+        points=[
+            StrokePoint(120.0, 100.0, 0.3),
+            StrokePoint(400.0, 260.0, 0.85),
+            StrokePoint(680.0, 380.0, 0.4),
+        ],
+    )
+    hl_stroke = Stroke(
+        pen_type="highlighter",
+        rgba=(1.0, 0.9, 0.0, 0.4),
+        width=18.0,
+        points=[
+            StrokePoint(120.0, 200.0, 0.5),
+            StrokePoint(480.0, 200.0, 0.5),
+        ],
+    )
+
+    img1 = ImageElement(
+        filename="img1.jpg",
+        data=TINY_WHITE_JPG,
+        x=250.0,
+        y=500.0,
+        w=220.0,
+        h=160.0,
+        angle_rad=math.radians(15.0),
+    )
+    img2 = ImageElement(
+        filename="img2.jpg",
+        data=TINY_WHITE_JPG,
+        x=520.0,
+        y=180.0,
+        w=180.0,
+        h=140.0,
+        angle_rad=0.0,
+    )
+
+    p1 = NotePage(
+        page_number=1,
+        width=1000.0,
+        height=1414.0,
+        bg_rgb=(1.0, 1.0, 1.0),
+        strokes=[red_stroke, blue_stroke],
+        images=[img1],
+    )
+    p2 = NotePage(
+        page_number=2,
+        width=1000.0,
+        height=1414.0,
+        bg_rgb=(1.0, 1.0, 1.0),
+        strokes=[hl_stroke],
+        pdf_bg=PdfBackground(pdf_id=pdf_id, page_index=0),
+    )
+    p3 = NotePage(
+        page_number=3,
+        width=1414.0,
+        height=1000.0,
+        bg_rgb=(1.0, 1.0, 1.0),
+        strokes=[green_stroke],
+        images=[img2],
+        pdf_bg=PdfBackground(pdf_id=pdf_id, page_index=1),
+    )
+
+    return NoteDocument(
+        title="InkBridge Synthetic Test",
+        pages=[p1, p2, p3],
+        pdf_attachments={pdf_id: pdf_bytes},
+        source_format="synthetic",
+    )
+
+
+class TestSixWayConversion(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.doc = _build_rich_document()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _assert_doc_fidelity(self, doc: NoteDocument, label: str, check_pdf_pages: bool = True) -> None:
+        self.assertEqual(len(doc.pages), 3, f"{label}: expected 3 pages")
+        # Page 1: portrait, 2 strokes (red & blue), 1 floating image
+        p1 = doc.pages[0]
+        self.assertLess(p1.width, p1.height, f"{label}: page 1 should remain portrait")
+        self.assertEqual(len(p1.strokes), 2, f"{label}: page 1 stroke count")
+        self.assertEqual(len(p1.images), 1, f"{label}: page 1 floating image count")
+
+        # Verify red and blue did not swap (BGR vs RGB check)
+        colors = [s.rgba for s in p1.strokes]
+        has_red = any(r > 0.75 and b < 0.25 for r, g, b, a in colors)
+        has_blue = any(b > 0.75 and r < 0.25 for r, g, b, a in colors)
+        self.assertTrue(has_red, f"{label}: pure red stroke lost or channel-swapped: {colors}")
+        self.assertTrue(has_blue, f"{label}: pure blue stroke lost or channel-swapped: {colors}")
+
+        # Verify pressure variation survived on red stroke
+        red_strokes = [s for s in p1.strokes if s.rgba[0] > 0.75 and s.rgba[2] < 0.25]
+        pressures = [pt.pressure for pt in red_strokes[0].points]
+        self.assertGreater(
+            max(pressures) - min(pressures),
+            0.15,
+            f"{label}: pressure variation collapsed: {pressures}",
+        )
+
+        # Page 2: portrait with PDF background + 1 highlighter stroke
+        p2 = doc.pages[1]
+        self.assertEqual(len(p2.strokes), 1, f"{label}: page 2 stroke count")
+        if check_pdf_pages:
+            self.assertIsNotNone(p2.pdf_bg, f"{label}: page 2 missing PDF background")
+
+        # Page 3: landscape, 1 green stroke, 1 image, PDF background
+        p3 = doc.pages[2]
+        self.assertGreater(p3.width, p3.height, f"{label}: page 3 should remain landscape ({p3.width}x{p3.height})")
+        self.assertEqual(len(p3.strokes), 1, f"{label}: page 3 stroke count")
+        self.assertEqual(len(p3.images), 1, f"{label}: page 3 image count")
+        if check_pdf_pages:
+            self.assertIsNotNone(p3.pdf_bg, f"{label}: page 3 missing PDF background")
+            self.assertGreaterEqual(len(doc.pdf_attachments), 1, f"{label}: missing PDF attachment bytes")
+            for pdf_bytes in doc.pdf_attachments.values():
+                self.assertGreaterEqual(pdf_page_count(pdf_bytes), 1)
+
+    def test_all_three_native_write_read_verify(self) -> None:
+        for fmt in ("hinote", "goodnotes", "notein"):
+            out = self.tmp / f"base{FORMAT_EXTENSIONS[fmt]}"
+            write_document(self.doc, out, target_format=fmt)
+            ver = verify_file(out, fmt=fmt)
+            self.assertTrue(ver.get("ok"), f"{fmt} verify failed: {ver}")
+            back = read_document(out, fmt=fmt)
+            self._assert_doc_fidelity(back, f"native-{fmt}")
+
+    def test_all_six_directions_and_roundtrips(self) -> None:
+        formats = ("hinote", "goodnotes", "notein")
+        seeds = {}
+        for fmt in formats:
+            p = self.tmp / f"seed_{fmt}{FORMAT_EXTENSIONS[fmt]}"
+            write_document(self.doc, p, target_format=fmt)
+            seeds[fmt] = p
+
+        for src in formats:
+            for dst in formats:
+                if src == dst:
+                    continue
+                step1 = self.tmp / f"{src}_to_{dst}{FORMAT_EXTENSIONS[dst]}"
+                res1 = convert(seeds[src], dst, step1, verify=True)
+                self.assertTrue(res1["ok"])
+                self.assertTrue(res1["verify"]["ok"])
+                doc1 = read_document(step1, fmt=dst)
+                self._assert_doc_fidelity(doc1, f"{src}->{dst}")
+
+                # Round-trip back to src
+                step2 = self.tmp / f"{src}_to_{dst}_to_{src}{FORMAT_EXTENSIONS[src]}"
+                res2 = convert(step1, src, step2, verify=True)
+                self.assertTrue(res2["ok"])
+                self.assertTrue(res2["verify"]["ok"])
+                doc2 = read_document(step2, fmt=src)
+                self._assert_doc_fidelity(doc2, f"{src}->{dst}->{src}")
+
+    def test_cli_json_commands(self) -> None:
+        seed = self.tmp / "cli_seed.hinote"
+        write_document(self.doc, seed, target_format="hinote")
+        out_gn = self.tmp / "cli_out.goodnotes"
+        batch_dir = self.tmp / "batch_out"
+
+        def run_cli(*args: str) -> dict:
+            env = os.environ.copy()
+            src_dir = str(Path(__file__).resolve().parents[1] / "src")
+            env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src_dir
+            proc = subprocess.run(
+                [sys.executable, "-m", "inkbridge", *args],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"CLI failed ({args}): {proc.stdout}\n{proc.stderr}")
+            return json.loads(proc.stdout)
+
+        insp = run_cli("inspect", str(seed), "--json")
+        self.assertTrue(insp["ok"])
+        self.assertEqual(insp["pages"], 3)
+        self.assertEqual(insp["strokes"], 4)
+        self.assertEqual(insp["images"], 2)
+
+        conv = run_cli("convert", str(seed), "--to", "goodnotes", "-o", str(out_gn), "--json")
+        self.assertTrue(conv["ok"])
+        self.assertTrue(conv["verify"]["ok"])
+        self.assertEqual(conv["stats"]["pages"], 3)
+
+        ver = run_cli("verify", str(out_gn), "--json")
+        self.assertTrue(ver["ok"])
+
+        batch = run_cli("batch", str(self.tmp), "--to", "notein", "-o", str(batch_dir), "--json")
+        self.assertTrue(batch["ok"])
+        self.assertGreaterEqual(batch["succeeded"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

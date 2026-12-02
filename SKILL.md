@@ -1,0 +1,21 @@
+---
+name: inkbridge
+description: >
+  Convert editable handwriting notebooks losslessly across Huawei Notes (.hinote),
+  GoodNotes 6 (.goodnotes), and Notein (.in) in all 6 directions, preserving
+  pressure-sensitive vector strokes, native editable floating images, and lossless
+  vector PDF page backgrounds. Use whenever the user asks to convert, inspect,
+  verify, or batch-migrate .hinote, .goodnotes, or .in notebook files.
+---
+
+# InkBridge — Universal Handwriting Notebook Converter Skill
+
+See [skills/inkbridge/SKILL.md](skills/inkbridge/SKILL.md) for the complete command reference.
+
+Quick commands (prefer `--json`):
+```bash
+inkbridge inspect "<file>" --json
+inkbridge convert "<file>" --to goodnotes|hinote|notein -o "<out>" --json
+inkbridge batch "<dir>" --to goodnotes|hinote|notein -o "<out_dir>" --recursive --json
+inkbridge verify "<file>" --json
+```

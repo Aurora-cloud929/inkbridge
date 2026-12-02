@@ -1,0 +1,95 @@
+name: Release Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: macos-latest
+            target: macos-arm64
+          - os: ubuntu-latest
+            target: linux-x64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux Tk (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk
+
+      - name: Install dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run tests before packaging
+        run: python -m pytest -v
+
+      - name: Build CLI + GUI executables
+        run: python scripts/build_binary.py --clean
+
+      - name: Package artifacts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          mkdir release_out
+          Copy-Item dist\inkbridge.exe release_out\inkbridge-${{ matrix.target }}.exe
+          Copy-Item dist\InkBridge-GUI.exe release_out\InkBridge-GUI-${{ matrix.target }}.exe
+          Compress-Archive -Path dist\inkbridge.exe,dist\InkBridge-GUI.exe,skills,README.md,LICENSE -DestinationPath release_out\InkBridge-${{ matrix.target }}.zip
+
+      - name: Package artifacts (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p release_out
+          cp dist/inkbridge release_out/inkbridge-${{ matrix.target }}
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent InkBridge.app ../release_out/InkBridge-GUI-${{ matrix.target }}.app.zip)
+          tar -czf release_out/InkBridge-CLI-${{ matrix.target }}.tar.gz -C dist inkbridge
+
+      - name: Package artifacts (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p release_out
+          tar -czf release_out/InkBridge-${{ matrix.target }}.tar.gz -C dist inkbridge inkbridge-gui
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: release_out/*
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all_releases
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: all_releases/*
