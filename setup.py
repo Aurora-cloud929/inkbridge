@@ -4,7 +4,7 @@ from setuptools import find_packages, setup
 
 setup(
     name="inkbridge",
-    version="0.1.1",
+    version="0.2.0",
     description=(
         "12-way editable handwriting notebook converter: "
         "Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in) <-> StarNote (.note)"
