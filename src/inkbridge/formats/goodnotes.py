@@ -815,6 +815,11 @@ def read_goodnotes(
             if npath in names:
                 recs = list(iter_length_delimited(z.read(npath)))
                 for i in range(0, len(recs) - 1, 2):
+                    # Deleted objects remain in the GoodNotes event snapshot with
+                    # field 3 = 1 on their wrapper header; do not resurrect them.
+                    header_fs = parse_pb_fields(recs[i])
+                    if any(f == 3 and wt == 0 and val == 1 for f, wt, val in header_fs):
+                        continue
                     content_fs = parse_pb_fields(recs[i + 1])
                     for fnum, wt, val in content_fs:
                         if wt != 2:
@@ -1449,6 +1454,7 @@ def verify_goodnotes(gn_path: Path) -> dict:
 
         att_is_pdf: Dict[str, bool] = {}
         att_pdf_pages: Dict[str, int] = {}
+        att_blob_count = 0
         for rec in iter_length_delimited(z.read("index.attachments.pb")):
             fs = {f: v for f, _, v in parse_pb_fields(rec)}
             uid = fs[1].decode("utf-8")
@@ -1457,9 +1463,12 @@ def verify_goodnotes(gn_path: Path) -> dict:
                 raise ValueError(f"Missing attachment blob: {p}")
             raw = z.read(p)
             is_pdf = raw.startswith(b"%PDF-")
-            att_is_pdf[uid] = is_pdf
-            if is_pdf:
-                att_pdf_pages[uid] = pdf_page_count(raw)
+            blob_name = Path(p).name
+            att_blob_count += 1
+            for key in (uid, blob_name):
+                att_is_pdf[key] = is_pdf
+                if is_pdf:
+                    att_pdf_pages[key] = pdf_page_count(raw)
 
         logical_to_blob: Dict[str, str] = {}
         for rec in iter_length_delimited(z.read("index.events.pb")):
@@ -1491,12 +1500,17 @@ def verify_goodnotes(gn_path: Path) -> dict:
 
         total_strokes = 0
         total_images = 0
+        deleted_objects = 0
         for nf in note_files:
             recs = list(iter_length_delimited(z.read(nf)))
             if len(recs) % 2 != 0:
                 raise ValueError(f"Odd record count ({len(recs)}) in {nf}")
             for i in range(0, len(recs), 2):
-                w_fields = {f: v for f, _, v in parse_pb_fields(recs[i])}
+                header_fs = parse_pb_fields(recs[i])
+                if any(f == 3 and wt == 0 and val == 1 for f, wt, val in header_fs):
+                    deleted_objects += 1
+                    continue
+                w_fields = {f: v for f, _, v in header_fs}
                 c_fields = {f: v for f, _, v in parse_pb_fields(recs[i + 1])}
                 if 2 in w_fields:
                     clk = {f: v for f, _, v in parse_pb_fields(w_fields[2])}
@@ -1542,6 +1556,7 @@ def verify_goodnotes(gn_path: Path) -> dict:
             "pages": len(note_files),
             "strokes": total_strokes,
             "images": total_images,
-            "attachments": len(att_is_pdf),
+            "deleted_objects": deleted_objects,
+            "attachments": att_blob_count,
             "size_mb": round(gn_path.stat().st_size / (1024 * 1024), 2),
         }

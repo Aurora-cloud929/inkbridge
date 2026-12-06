@@ -333,6 +333,83 @@ class TestSixWayConversion(unittest.TestCase):
                     self.assertLess(max(img_ranks), min(str_ranks))
             self.assertTrue(checked, "Expected at least one page with both images and strokes")
 
+    def test_goodnotes_deleted_records_not_resurrected(self) -> None:
+        """Regression test (Issue #1): deleted GoodNotes records (header field 3 = 1) must not be resurrected."""
+        import zipfile
+        from inkbridge.formats.goodnotes import iter_length_delimited, pb_record, pb_varint_field
+
+        # Build a 1-page GoodNotes file with 2 images and 2 strokes, then mark 1 image + 1 stroke deleted (f3=1)
+        doc = NoteDocument(
+            title="Deleted Record Regression",
+            pages=[
+                NotePage(
+                    page_number=1,
+                    width=1000.0,
+                    height=1414.0,
+                    strokes=[
+                        Stroke(
+                            pen_type="fountain",
+                            rgba=(1.0, 0.0, 0.0, 1.0),
+                            width=5.0,
+                            points=[StrokePoint(100.0, 100.0, 0.6), StrokePoint(300.0, 150.0, 0.8)],
+                        ),
+                        Stroke(
+                            pen_type="fountain",
+                            rgba=(0.0, 0.0, 1.0, 1.0),
+                            width=5.0,
+                            points=[StrokePoint(100.0, 300.0, 0.6), StrokePoint(300.0, 350.0, 0.8)],
+                        ),
+                    ],
+                    images=[
+                        ImageElement(filename="keep.jpg", data=TINY_WHITE_JPG, x=100.0, y=500.0, w=200.0, h=150.0),
+                        ImageElement(filename="deleted.jpg", data=TINY_WHITE_JPG, x=400.0, y=500.0, w=200.0, h=150.0),
+                    ],
+                )
+            ],
+        )
+        raw_gn = self.tmp / "with_deleted_src.goodnotes"
+        mutated_gn = self.tmp / "with_deleted_mutated.goodnotes"
+        write_document(doc, raw_gn, target_format="goodnotes")
+
+        # Mark the 2nd image (pair index 1) and 2nd stroke (pair index 3) deleted via header field 3 = 1
+        with zipfile.ZipFile(raw_gn, "r") as zin, zipfile.ZipFile(mutated_gn, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if item.filename.startswith("notes/"):
+                    recs = list(iter_length_delimited(data))
+                    self.assertEqual(len(recs), 8)  # 4 objects * 2 records
+                    out_stream = bytearray()
+                    for pair_idx in range(4):
+                        hdr = recs[pair_idx * 2]
+                        cnt = recs[pair_idx * 2 + 1]
+                        if pair_idx in (1, 3):
+                            hdr = hdr + pb_varint_field(3, 1)
+                        out_stream.extend(pb_record(hdr))
+                        out_stream.extend(pb_record(cnt))
+                    data = bytes(out_stream)
+                zout.writestr(item, data)
+
+        # Verify reader, verifier, and downstream conversions drop the deleted image & stroke
+        ver = verify_file(mutated_gn, fmt="goodnotes")
+        self.assertTrue(ver["ok"])
+        self.assertEqual(ver["images"], 1)
+        self.assertEqual(ver["strokes"], 1)
+        self.assertEqual(ver["deleted_objects"], 2)
+
+        parsed = read_document(mutated_gn, fmt="goodnotes")
+        self.assertEqual(len(parsed.pages[0].images), 1)
+        self.assertEqual(len(parsed.pages[0].strokes), 1)
+
+        out_in = self.tmp / "from_deleted.in"
+        res_in = convert(mutated_gn, "notein", out_in, verify=True)
+        self.assertEqual(res_in["stats"]["images"], 1)
+        self.assertEqual(res_in["stats"]["strokes"], 1)
+
+        out_hw = self.tmp / "from_deleted.hinote"
+        res_hw = convert(mutated_gn, "hinote", out_hw, verify=True)
+        self.assertEqual(res_hw["stats"]["images"], 1)
+        self.assertEqual(res_hw["stats"]["strokes"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,7 +19,7 @@ from .formats import (
 )
 from .ir import ImageElement, NoteDocument, NotePage, PdfBackground, Stroke, StrokePoint
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__ = [
     "__version__",
     "NoteDocument",
