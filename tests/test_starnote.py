@@ -388,13 +388,128 @@ class TestGuards(unittest.TestCase):
         self.assertTrue(result["problems"])
 
 
-class TestReadStub(unittest.TestCase):
-    def test_read_raises_not_implemented_with_guidance(self):
-        with self.assertRaises(NotImplementedError) as ctx:
-            read_starnote(Path("whatever.note"))
-        message = str(ctx.exception)
-        self.assertIn("not implemented", message.lower())
-        self.assertIn("write-only", message.lower())
+class TestReader(unittest.TestCase):
+    """Test native read_starnote decoding, filtering, rotation, and PDF xref binding."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_read_roundtrip_strokes_colors_and_dimensions(self):
+        out = Path(self.tmp.name) / "rt.note"
+        src = synthetic_document(pages=2, strokes=3)
+        write_starnote(src, out)
+
+        back = read_starnote(out)
+        self.assertEqual(back.source_format, "starnote")
+        self.assertEqual(back.title, "StarNote adapter test")
+        self.assertEqual(len(back.pages), 2)
+        for p in back.pages:
+            self.assertAlmostEqual(max(p.width, p.height), 2970.0, places=2)
+            self.assertAlmostEqual(p.width / p.height, 1400.0 / 2000.0, places=3)
+            self.assertEqual(len(p.strokes), 3)
+            for st in p.strokes:
+                self.assertEqual(len(st.points), 12)
+                self.assertAlmostEqual(st.rgba[0], 0.1, delta=0.02)
+                self.assertAlmostEqual(st.rgba[1], 0.2, delta=0.02)
+                self.assertAlmostEqual(st.rgba[2], 0.7, delta=0.02)
+                self.assertAlmostEqual(st.rgba[3], 1.0, delta=0.02)
+
+    def test_read_rotated_image_and_pdf_background(self):
+        import math
+        from inkbridge.pdf_utils import colored_blank_pdf
+
+        pdf = colored_blank_pdf(1000, 1400, (0.95, 0.96, 0.92))
+        angle = math.radians(22.5)
+        page = NotePage(
+            page_number=1,
+            width=1000.0,
+            height=1400.0,
+            strokes=[
+                Stroke(
+                    points=[StrokePoint(100.0, 200.0, 0.7), StrokePoint(400.0, 500.0, 0.7)],
+                    width=4.0,
+                    rgba=(0.9, 0.1, 0.1, 1.0),
+                    pen_type="ballpoint",
+                )
+            ],
+            images=[
+                ImageElement(
+                    filename="rot.jpg",
+                    data=TINY_WHITE_JPG,
+                    x=200.0,
+                    y=300.0,
+                    w=240.0,
+                    h=160.0,
+                    angle_rad=angle,
+                    z_order=0,
+                )
+            ],
+            pdf_bg=PdfBackground(pdf_id="bg", page_index=0),
+        )
+        doc = NoteDocument(title="Img+PDF", pages=[page], pdf_attachments={"bg": pdf})
+        out = Path(self.tmp.name) / "img_pdf.note"
+        write_starnote(doc, out)
+
+        back = read_starnote(out)
+        self.assertEqual(len(back.pages), 1)
+        bp = back.pages[0]
+        self.assertIsNotNone(bp.pdf_bg)
+        self.assertIn(bp.pdf_bg.pdf_id, back.pdf_attachments)
+        self.assertEqual(bp.pdf_bg.page_index, 0)
+        self.assertEqual(len(bp.images), 1)
+        img = bp.images[0]
+        self.assertEqual(img.data, TINY_WHITE_JPG)
+        self.assertAlmostEqual(img.angle_rad, angle, places=4)
+        scale = 2970.0 / 1400.0
+        self.assertAlmostEqual(img.x, 200.0 * scale, places=1)
+        self.assertAlmostEqual(img.y, 300.0 * scale, places=1)
+        self.assertAlmostEqual(img.w, 240.0 * scale, places=1)
+        self.assertAlmostEqual(img.h, 160.0 * scale, places=1)
+
+        # include_images=False omits images
+        no_img = read_starnote(out, include_images=False)
+        self.assertEqual(len(no_img.pages[0].images), 0)
+
+    def test_read_skips_deleted_shapes_and_deleted_pages(self):
+        from inkbridge.formats.starnote.proto import ProtoField, encode_protobuf
+        from inkbridge.formats.starnote.util import setf
+
+        out = Path(self.tmp.name) / "src.note"
+        write_starnote(synthetic_document(pages=2, strokes=3), out)
+        entries = read_entries(out)
+
+        # Mark the 2nd page deleted (field 5 = 1) in virtual/page/pb/*
+        page_key = next(k for k in entries if "/virtual/page/pb/" in k)
+        page_fields = list(parse_protobuf(entries[page_key]))
+        p2 = parse_protobuf(page_fields[1].value)
+        p2_del = setf(p2, 5, 0, 1)
+        page_fields[1] = ProtoField(1, 2, encode_protobuf(p2_del))
+        entries[page_key] = encode_protobuf(page_fields)
+
+        # Mark 1 stroke deleted (field 15 = 1) in page 1's shape zip
+        p1_id = field(parse_protobuf(page_fields[0].value), 1).decode()
+        shape_key = next(k for k in entries if f"/{p1_id}#" in k and k.endswith(".zip"))
+        with zipfile.ZipFile(io.BytesIO(entries[shape_key])) as zin:
+            member = zin.namelist()[0]
+            s_fields = list(parse_protobuf(zin.read(member)))
+        m0 = parse_protobuf(s_fields[0].value)
+        s_fields[0] = ProtoField(1, 2, encode_protobuf(setf(m0, 15, 0, 1)))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zout:
+            zout.writestr(member, encode_protobuf(s_fields))
+        entries[shape_key] = buf.getvalue()
+
+        mutated = Path(self.tmp.name) / "mutated.note"
+        with zipfile.ZipFile(mutated, "w", zipfile.ZIP_DEFLATED) as z:
+            for k, v in entries.items():
+                z.writestr(k, v)
+
+        back = read_starnote(mutated)
+        self.assertEqual(len(back.pages), 1)
+        self.assertEqual(len(back.pages[0].strokes), 2)
 
 
 class TestPublicApi(unittest.TestCase):
@@ -420,13 +535,16 @@ class TestPublicApi(unittest.TestCase):
         result = verify_file(str(out))
         self.assertTrue(result["ok"])
 
-    def test_convert_roundtrip_through_goodnotes_is_rejected_symmetrically(self):
-        # Reading .note is not implemented, so a .note source must fail clearly
-        # rather than produce something subtly wrong.
-        out = Path(self.tmp.name) / "c.note"
-        write_starnote(synthetic_document(pages=1, strokes=1), out)
-        with self.assertRaises(NotImplementedError):
-            convert(out, "goodnotes", str(Path(self.tmp.name) / "back.goodnotes"))
+    def test_convert_roundtrip_through_goodnotes_notein_hinote(self):
+        src_note = Path(self.tmp.name) / "c.note"
+        write_starnote(synthetic_document(pages=2, strokes=2), src_note)
+        for dst, ext in (("goodnotes", ".goodnotes"), ("notein", ".in"), ("hinote", ".hinote")):
+            target = Path(self.tmp.name) / f"back{ext}"
+            res = convert(src_note, dst, target, verify=True)
+            self.assertTrue(res["ok"], res)
+            self.assertTrue(res["verify"]["ok"], res["verify"])
+            self.assertEqual(res["stats"]["pages"], 2)
+            self.assertEqual(res["stats"]["strokes"], 4)
 
 
 if __name__ == "__main__":

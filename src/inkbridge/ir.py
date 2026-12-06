@@ -1,10 +1,10 @@
 """
-Unified Lossless Intermediate Representation (IR) for InkBridge.
+Unified Editable Intermediate Representation (IR) for InkBridge.
 
-All 3 notebook formats — Huawei Notes (.hinote), GoodNotes 6 (.goodnotes),
-and Notein (.in) — decode into and encode from this single IR, enabling all
-6 bidirectional conversion paths while preserving:
-  - Pressure-sensitive vector handwriting strokes (fully editable)
+All 4 notebook formats — Huawei Notes (.hinote), GoodNotes 6 (.goodnotes),
+Notein (.in), and StarNote (.note) — decode into and encode from this single
+IR, enabling all 12 bidirectional conversion paths while preserving:
+  - Editable vector handwriting strokes (with pressure on hinote/goodnotes/notein)
   - Native floating images (position, size, rotation, z-order)
   - Lossless vector PDF page backgrounds (aspect-fit aligned with strokes)
 """

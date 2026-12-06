@@ -30,7 +30,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      - name: Run unit & 6-way round-trip tests
+      - name: Run unit & 12-way round-trip tests
         run: |
           python -m pytest -v
 

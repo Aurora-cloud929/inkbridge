@@ -6,13 +6,15 @@ setup(
     name="inkbridge",
     version="0.1.1",
     description=(
-        "Lossless 6-way editable handwriting notebook converter: "
-        "Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in)"
+        "12-way editable handwriting notebook converter: "
+        "Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in) <-> StarNote (.note)"
     ),
     license="MIT",
     python_requires=">=3.9",
     package_dir={"": "src"},
     packages=find_packages(where="src"),
+    include_package_data=True,
+    package_data={"inkbridge.formats.starnote": ["shell.note"]},
     install_requires=["pypdf>=4.0.0"],
     entry_points={
         "console_scripts": [

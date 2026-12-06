@@ -1,7 +1,6 @@
-"""StarNote (``.note``, Onyx Boox ``com.onyx.galaxy.note``) writer.
+"""StarNote (``.note``, Onyx Boox ``com.onyx.galaxy.note``) writer and verifier.
 
-Write-only.  Reading ``.note`` archives is not implemented yet; see
-``read_starnote`` in this package's ``__init__``.
+For reading ``.note`` archives into InkBridge's IR, see :mod:`reader`.
 
 Layout produced (all integers and floats big-endian)::
 
@@ -464,7 +463,8 @@ def verify_starnote(path: Path) -> dict:
     """
     path = Path(path)
     problems: List[str] = []
-    stats = dict(pages=0, blocks=0, points=0, models=0, images=0, layers=set())
+    stats = dict(pages=0, deleted_pages=0, blocks=0, points=0, models=0,
+                 deleted_models=0, images=0, layers=set())
 
     try:
         with zipfile.ZipFile(path) as z:
@@ -495,15 +495,17 @@ def verify_starnote(path: Path) -> dict:
 
     listed = json.loads(value(node, 20, b'{"pageNameList":[]}'))["pageNameList"]
     page_blob = next((v for k, v in entries.items() if "/virtual/page/pb/" in k), None)
-    models = [parse_protobuf(f.value) for f in parse_protobuf(page_blob)] if page_blob else []
+    all_models = [parse_protobuf(f.value) for f in parse_protobuf(page_blob)] if page_blob else []
+    models = [m for m in all_models if not value(m, 5, 0)]
     stats["pages"] = len(models)
+    stats["deleted_pages"] = len(all_models) - len(models)
 
     if len(listed) != len(models):
-        problems.append(f"note_info lists {len(listed)} pages but {len(models)} page models exist")
+        problems.append(f"note_info lists {len(listed)} pages but {len(models)} live page models exist")
     model_ids = {value(m, 1).decode() for m in models if value(m, 1)}
     for page_id in listed:
         if page_id not in model_ids:
-            problems.append(f"listed page {page_id} has no page model")
+            problems.append(f"listed page {page_id} has no live page model")
 
     shape_model_ids = set()
     for name, data in entries.items():
@@ -515,7 +517,12 @@ def verify_starnote(path: Path) -> dict:
                     if f.number != 1:
                         continue
                     model = parse_protobuf(f.value)
-                    shape_model_ids.add(value(model, 1).decode())
+                    mid = value(model, 1)
+                    if mid:
+                        shape_model_ids.add(mid.decode())
+                    if value(model, 15, 0):
+                        stats["deleted_models"] += 1
+                        continue
                     stats["models"] += 1
                     kind = value(model, 12)
                     layer = value(model, 6)
@@ -547,8 +554,8 @@ def verify_starnote(path: Path) -> dict:
             if block.duration < stamps[-1]:
                 problems.append(f"{name}: block {block.uuid} duration shorter than last point")
 
-    if not any(k.endswith("#points") for k in entries):
-        problems.append("archive contains no external point container")
+    if stats["models"] > 0 and not any(k.endswith("#points") for k in entries):
+        problems.append("archive contains shape models but no external point container")
 
     stats["layers"] = sorted(stats["layers"])
     return dict(ok=not problems, verified=not problems, path=str(path),

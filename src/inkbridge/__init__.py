@@ -1,6 +1,6 @@
 """
-InkBridge — Lossless 6-way editable handwriting notebook converter:
-  Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in)
+InkBridge — Editable handwriting notebook converter (12-way across 4 formats):
+  Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in) <-> StarNote (.note)
 """
 
 from __future__ import annotations
@@ -118,6 +118,6 @@ def inspect_file(input_path: str | Path, *, fmt: Optional[str] = None) -> dict:
 
 
 def verify_file(input_path: str | Path, *, fmt: Optional[str] = None) -> dict:
-    """Verify structural integrity of a .hinote, .goodnotes, or .in file."""
+    """Verify structural integrity of a .hinote, .goodnotes, .in, or .note file."""
     in_p = Path(input_path).expanduser().resolve()
     return verify_document(in_p, fmt=fmt)

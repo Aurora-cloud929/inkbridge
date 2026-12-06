@@ -1,24 +1,23 @@
-"""StarNote (``.note``) support for InkBridge.
+"""StarNote (``.note``) bidirectional support for InkBridge.
 
 StarNote is the handwriting app on Onyx Boox devices
-(``com.onyx.galaxy.note``).  This package writes native, lasso-editable ink —
-not rasterised images and not a flattened PDF — which the app accepts through
-its own import dialog.
-
-Status: **write-only**.  ``read_starnote`` is a stub; see its docstring for what
-implementing it would take.
+(``com.onyx.galaxy.note``).  This package reads and writes native,
+lasso-editable ``.note`` archives — not rasterised images and not flattened
+PDFs — so StarNote participates as a full 4th peer in InkBridge's 12-way
+conversion matrix alongside Huawei Notes, GoodNotes 6, and Notein.
 
 Typical use through the public API::
 
-    from inkbridge.formats import read_document, write_document
+    from inkbridge import convert
 
-    doc = read_document(Path("notes.goodnotes"))
-    report = write_document(doc, Path("notes.note"), target_format="starnote")
+    convert("notes.goodnotes", "starnote", "notes.note")
+    convert("notes.note", "hinote", "notes.hinote")
 
 Or directly::
 
-    from inkbridge.formats.starnote import write_starnote
-    write_starnote(doc, Path("notes.note"))
+    from inkbridge.formats.starnote import read_starnote, write_starnote
+    doc = read_starnote(Path("notes.note"))
+    write_starnote(doc, Path("out.note"))
 
 The writer starts from a metadata shell (``shell.note``, 5.4 KB, no private
 content — see :mod:`inkbridge.formats.starnote.shell`).  Pass ``shell_path=`` to
@@ -27,9 +26,7 @@ supply your own export instead.
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from ...ir import NoteDocument
+from .reader import read_starnote
 from .shell import DEFAULT_SHELL, ShellError, load_shell
 from .writer import WARNINGS, StarNoteWriteError, verify_starnote, write_starnote
 
@@ -43,30 +40,3 @@ __all__ = [
     "verify_starnote",
     "write_starnote",
 ]
-
-
-def read_starnote(path: Path, *, page_filter=None,
-                  include_images: bool = True) -> NoteDocument:
-    """Read a StarNote ``.note`` archive into the unified IR.
-
-    Not implemented yet.  The format is documented in the repository's StarNote
-    notes; the missing pieces are:
-
-    * resolving ``point/<page>/<page>#<group>#points`` blocks back into strokes
-      (header, 44-byte index entries, ``16*N + 4`` blocks) — the container codec
-      in :mod:`inkbridge.formats.starnote.proto` already parses this;
-    * decoding the per-model protobuf in ``shape/<page>#<container>#<ms>.zip``
-      (repeated field 1) for colour, width, type and layer;
-    * mapping ``import_pdf`` page models back into PDF attachments, using the
-      ``pageReferenceId`` xref/generation pair to locate the right page.
-
-    None of those are blocked on unknown data — it is unbuilt, not impossible.
-
-    Raises:
-        NotImplementedError: always.
-    """
-    raise NotImplementedError(
-        "Reading StarNote .note archives is not implemented yet. "
-        "The format is write-only in this release; conversion *to* .note works. "
-        "See inkbridge/formats/starnote/__init__.py for the remaining work."
-    )

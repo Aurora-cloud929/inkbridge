@@ -22,7 +22,7 @@ def main() -> int:
         return 1
 
     root = tk.Tk()
-    root.title(f"InkBridge v{__version__} — 华为笔记 ↔ GoodNotes 6 ↔ Notein 一笔记")
+    root.title(f"InkBridge v{__version__} — 华为笔记 ↔ GoodNotes 6 ↔ Notein ↔ StarNote")
     root.geometry("760x540")
     root.minsize(680, 480)
 
@@ -56,12 +56,13 @@ def main() -> int:
 
     def add_files() -> None:
         chosen = filedialog.askopenfilenames(
-            title="选择笔记文件 (.hinote / .goodnotes / .in)",
+            title="选择笔记文件 (.hinote / .goodnotes / .in / .note)",
             filetypes=[
-                ("Supported Notebooks", "*.hinote *.hinote.bin *.goodnotes *.in"),
+                ("Supported Notebooks", "*.hinote *.hinote.bin *.goodnotes *.in *.note"),
                 ("Huawei Notes", "*.hinote *.hinote.bin"),
                 ("GoodNotes 6", "*.goodnotes"),
                 ("Notein", "*.in"),
+                ("StarNote", "*.note"),
                 ("All Files", "*.*"),
             ],
         )
@@ -77,7 +78,7 @@ def main() -> int:
             return
         for p in sorted(Path(folder).rglob("*")):
             if p.is_file() and any(
-                p.name.lower().endswith(suf) for suf in (".hinote", ".hinote.bin", ".goodnotes", ".in")
+                p.name.lower().endswith(suf) for suf in (".hinote", ".hinote.bin", ".goodnotes", ".in", ".note")
             ):
                 if p not in files_var:
                     files_var.append(p)
@@ -114,7 +115,7 @@ def main() -> int:
                 try:
                     src_fmt = detect_format(src)
                     stem = src.name
-                    for suf in (".hinote.bin", ".hinote", ".goodnotes", ".in"):
+                    for suf in (".hinote.bin", ".hinote", ".goodnotes", ".note", ".in"):
                         if stem.lower().endswith(suf):
                             stem = stem[: -len(suf)]
                             break
@@ -154,7 +155,7 @@ def main() -> int:
     top.pack(fill="x", **pad)
     ttk.Label(
         top,
-        text="InkBridge — 压感矢量笔迹 + 原生可编辑图片 + 无损矢量 PDF 底图 六向互转",
+        text="InkBridge — 可编辑矢量笔迹 + 原生浮动图片 + 无损矢量 PDF 底图 4 格式 12 向互转",
         font=("Helvetica", 12, "bold"),
     ).pack(anchor="w")
 

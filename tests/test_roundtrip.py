@@ -1,5 +1,7 @@
 """
-Comprehensive synthetic 6-way conversion and round-trip tests for InkBridge.
+Comprehensive synthetic 12-way conversion and round-trip tests for InkBridge
+across all 4 formats: Huawei Notes (.hinote), GoodNotes 6 (.goodnotes),
+Notein (.in), and StarNote (.note).
 Does not rely on any private user files.
 """
 
@@ -30,15 +32,36 @@ from inkbridge.pdf_utils import TINY_WHITE_JPG, colored_blank_pdf, pdf_page_coun
 
 
 def _build_synthetic_pdf() -> bytes:
-    """Create a 2-page synthetic vector PDF (page 1 portrait, page 2 landscape)."""
+    """Create a 2-page synthetic vector PDF with text (page 1 portrait, page 2 landscape)."""
     from io import BytesIO
     from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-    p1 = PdfReader(BytesIO(colored_blank_pdf(595.0, 842.0, (0.98, 0.96, 0.90)))).pages[0]
-    p2 = PdfReader(BytesIO(colored_blank_pdf(842.0, 595.0, (0.90, 0.95, 0.98)))).pages[0]
+    def _make_vector_page(w: float, h: float, rgb: tuple, label: str):
+        base = PdfReader(BytesIO(colored_blank_pdf(w, h, rgb))).pages[0]
+        font = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+            }
+        )
+        res = base.get("/Resources")
+        if res is None:
+            res = DictionaryObject()
+            base[NameObject("/Resources")] = res
+        res[NameObject("/Font")] = DictionaryObject({NameObject("/F1"): font})
+        stream = DecodedStreamObject()
+        stream.set_data(
+            f"q {rgb[0]:.3f} {rgb[1]:.3f} {rgb[2]:.3f} rg 0 0 {w:.2f} {h:.2f} re f Q\n"
+            f"BT /F1 18 Tf 0 0 0 rg 40 {h - 60:.2f} Td ({label}) Tj ET\n".encode("ascii")
+        )
+        base[NameObject("/Contents")] = stream
+        return base
+
     w = PdfWriter()
-    w.add_page(p1)
-    w.add_page(p2)
+    w.add_page(_make_vector_page(595.0, 842.0, (0.98, 0.96, 0.90), "InkBridge Synthetic Page 1"))
+    w.add_page(_make_vector_page(842.0, 595.0, (0.90, 0.95, 0.98), "InkBridge Synthetic Page 2"))
     buf = BytesIO()
     w.write(buf)
     return buf.getvalue()
@@ -157,7 +180,13 @@ class TestSixWayConversion(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _assert_doc_fidelity(self, doc: NoteDocument, label: str, check_pdf_pages: bool = True) -> None:
+    def _assert_doc_fidelity(
+        self,
+        doc: NoteDocument,
+        label: str,
+        check_pdf_pages: bool = True,
+        check_pressure: bool = True,
+    ) -> None:
         self.assertEqual(len(doc.pages), 3, f"{label}: expected 3 pages")
         # Page 1: portrait, 2 strokes (red & blue), 1 floating image
         p1 = doc.pages[0]
@@ -172,14 +201,15 @@ class TestSixWayConversion(unittest.TestCase):
         self.assertTrue(has_red, f"{label}: pure red stroke lost or channel-swapped: {colors}")
         self.assertTrue(has_blue, f"{label}: pure blue stroke lost or channel-swapped: {colors}")
 
-        # Verify pressure variation survived on red stroke
-        red_strokes = [s for s in p1.strokes if s.rgba[0] > 0.75 and s.rgba[2] < 0.25]
-        pressures = [pt.pressure for pt in red_strokes[0].points]
-        self.assertGreater(
-            max(pressures) - min(pressures),
-            0.15,
-            f"{label}: pressure variation collapsed: {pressures}",
-        )
+        # Verify pressure variation survived on red stroke (for pressure-preserving formats)
+        if check_pressure:
+            red_strokes = [s for s in p1.strokes if s.rgba[0] > 0.75 and s.rgba[2] < 0.25]
+            pressures = [pt.pressure for pt in red_strokes[0].points]
+            self.assertGreater(
+                max(pressures) - min(pressures),
+                0.15,
+                f"{label}: pressure variation collapsed: {pressures}",
+            )
 
         # Page 2: portrait with PDF background + 1 highlighter stroke
         p2 = doc.pages[1]
@@ -198,17 +228,21 @@ class TestSixWayConversion(unittest.TestCase):
             for pdf_bytes in doc.pdf_attachments.values():
                 self.assertGreaterEqual(pdf_page_count(pdf_bytes), 1)
 
-    def test_all_three_native_write_read_verify(self) -> None:
-        for fmt in ("hinote", "goodnotes", "notein"):
+    def test_all_four_native_write_read_verify(self) -> None:
+        for fmt in ("hinote", "goodnotes", "notein", "starnote"):
             out = self.tmp / f"base{FORMAT_EXTENSIONS[fmt]}"
             write_document(self.doc, out, target_format=fmt)
             ver = verify_file(out, fmt=fmt)
             self.assertTrue(ver.get("ok"), f"{fmt} verify failed: {ver}")
             back = read_document(out, fmt=fmt)
-            self._assert_doc_fidelity(back, f"native-{fmt}")
+            self._assert_doc_fidelity(
+                back,
+                f"native-{fmt}",
+                check_pressure=(fmt != "starnote"),
+            )
 
-    def test_all_six_directions_and_roundtrips(self) -> None:
-        formats = ("hinote", "goodnotes", "notein")
+    def test_all_twelve_directions_and_roundtrips(self) -> None:
+        formats = ("hinote", "goodnotes", "notein", "starnote")
         seeds = {}
         for fmt in formats:
             p = self.tmp / f"seed_{fmt}{FORMAT_EXTENSIONS[fmt]}"
@@ -219,12 +253,13 @@ class TestSixWayConversion(unittest.TestCase):
             for dst in formats:
                 if src == dst:
                     continue
+                pres = "starnote" not in (src, dst)
                 step1 = self.tmp / f"{src}_to_{dst}{FORMAT_EXTENSIONS[dst]}"
                 res1 = convert(seeds[src], dst, step1, verify=True)
                 self.assertTrue(res1["ok"])
                 self.assertTrue(res1["verify"]["ok"])
                 doc1 = read_document(step1, fmt=dst)
-                self._assert_doc_fidelity(doc1, f"{src}->{dst}")
+                self._assert_doc_fidelity(doc1, f"{src}->{dst}", check_pressure=pres)
 
                 # Round-trip back to src
                 step2 = self.tmp / f"{src}_to_{dst}_to_{src}{FORMAT_EXTENSIONS[src]}"
@@ -232,7 +267,30 @@ class TestSixWayConversion(unittest.TestCase):
                 self.assertTrue(res2["ok"])
                 self.assertTrue(res2["verify"]["ok"])
                 doc2 = read_document(step2, fmt=src)
-                self._assert_doc_fidelity(doc2, f"{src}->{dst}->{src}")
+                self._assert_doc_fidelity(doc2, f"{src}->{dst}->{src}", check_pressure=pres)
+
+    def test_four_format_full_chain_loop(self) -> None:
+        """Full 4-hop chain: hinote -> goodnotes -> notein -> starnote -> hinote."""
+        p_hw = self.tmp / "chain_0.hinote"
+        write_document(self.doc, p_hw, target_format="hinote")
+
+        p_gn = self.tmp / "chain_1.goodnotes"
+        p_in = self.tmp / "chain_2.in"
+        p_sn = self.tmp / "chain_3.note"
+        p_hw2 = self.tmp / "chain_4.hinote"
+
+        for src_p, dst_fmt, dst_p in (
+            (p_hw, "goodnotes", p_gn),
+            (p_gn, "notein", p_in),
+            (p_in, "starnote", p_sn),
+            (p_sn, "hinote", p_hw2),
+        ):
+            res = convert(src_p, dst_fmt, dst_p, verify=True)
+            self.assertTrue(res["ok"], f"chain step -> {dst_fmt} failed: {res}")
+            self.assertTrue(res["verify"]["ok"], f"chain verify -> {dst_fmt} failed: {res}")
+
+        final_doc = read_document(p_hw2, fmt="hinote")
+        self._assert_doc_fidelity(final_doc, "4-hop-chain", check_pressure=False)
 
     def test_cli_json_commands(self) -> None:
         seed = self.tmp / "cli_seed.hinote"
@@ -268,9 +326,20 @@ class TestSixWayConversion(unittest.TestCase):
         ver = run_cli("verify", str(out_gn), "--json")
         self.assertTrue(ver["ok"])
 
+        out_sn = self.tmp / "cli_out.note"
+        conv_sn = run_cli("convert", str(out_gn), "--to", "starnote", "-o", str(out_sn), "--json")
+        self.assertTrue(conv_sn["ok"])
+        self.assertTrue(conv_sn["verify"]["ok"])
+        insp_sn = run_cli("inspect", str(out_sn), "--json")
+        self.assertTrue(insp_sn["ok"])
+        self.assertEqual(insp_sn["format"], "starnote")
+        self.assertEqual(insp_sn["pages"], 3)
+        self.assertEqual(insp_sn["strokes"], 4)
+        self.assertEqual(insp_sn["images"], 2)
+
         batch = run_cli("batch", str(self.tmp), "--to", "notein", "-o", str(batch_dir), "--json")
         self.assertTrue(batch["ok"])
-        self.assertGreaterEqual(batch["succeeded"], 2)
+        self.assertGreaterEqual(batch["succeeded"], 3)
 
     def test_goodnotes_degenerate_and_ballpoint_strokes(self) -> None:
         """Regression test: 6 identical points & ballpoint strokes must produce valid Schema-24 TPL."""

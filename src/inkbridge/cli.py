@@ -122,7 +122,7 @@ def _cmd_batch(args: argparse.Namespace) -> int:
     dst_fmt = normalize_format(args.to)
     ext = FORMAT_EXTENSIONS[dst_fmt]
 
-    patterns = ("*.hinote", "*.hinote.bin", "*.goodnotes", "*.in")
+    patterns = ("*.hinote", "*.hinote.bin", "*.goodnotes", "*.in", "*.note")
     files: List[Path] = []
     it = in_dir.rglob("*") if args.recursive else in_dir.iterdir()
     for p in sorted(it):
@@ -131,6 +131,18 @@ def _cmd_batch(args: argparse.Namespace) -> int:
         low = p.name.lower()
         if any(low.endswith(pat[1:]) for pat in patterns):
             files.append(p)
+
+    starnote_opts = (
+        dict(
+            shell_path=args.starnote_shell,
+            page_mode=args.starnote_page_mode,
+            pressure=args.starnote_pressure,
+        )
+        if args.starnote_shell
+        or args.starnote_page_mode != "source"
+        or args.starnote_pressure != "truth"
+        else None
+    )
 
     items = []
     succeeded = 0
@@ -142,7 +154,7 @@ def _cmd_batch(args: argparse.Namespace) -> int:
                 continue
             rel = f.relative_to(in_dir)
             stem = rel.name
-            for suf in (".hinote.bin", ".hinote", ".goodnotes", ".in"):
+            for suf in (".hinote.bin", ".hinote", ".goodnotes", ".note", ".in"):
                 if stem.lower().endswith(suf):
                     stem = stem[: -len(suf)]
                     break
@@ -156,6 +168,7 @@ def _cmd_batch(args: argparse.Namespace) -> int:
                 image_mode=args.image_mode,
                 include_images=not args.no_images,
                 verify=not args.no_verify,
+                starnote_options=starnote_opts,
             )
             items.append(res)
             succeeded += 1
@@ -199,8 +212,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="inkbridge",
         description=(
-            "InkBridge — Lossless 6-way editable handwriting notebook converter:\n"
-            "Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in)"
+            "InkBridge — 12-way editable handwriting notebook converter:\n"
+            "Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in) <-> StarNote (.note)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -209,7 +222,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # convert
     c = sub.add_parser("convert", help="Convert a single notebook file")
-    c.add_argument("input", help="Input file (.hinote, .hinote.bin, .goodnotes, .in)")
+    c.add_argument("input", help="Input file (.hinote, .hinote.bin, .goodnotes, .in, .note)")
     c.add_argument(
         "--to",
         required=True,
@@ -246,7 +259,12 @@ def build_parser() -> argparse.ArgumentParser:
     # batch
     b = sub.add_parser("batch", help="Batch-convert a directory of notebooks")
     b.add_argument("input_dir", help="Input directory")
-    b.add_argument("--to", required=True, help="Target format: hinote | goodnotes | notein")
+    b.add_argument(
+        "--to",
+        required=True,
+        help="Target format: hinote | goodnotes | notein | starnote "
+             "(aliases: gn, in, huawei, note, boox)",
+    )
     b.add_argument("-o", "--output-dir", required=True, help="Output directory")
     b.add_argument("-r", "--recursive", action="store_true", help="Recurse into subdirectories")
     b.add_argument(
@@ -258,6 +276,12 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--image-mode", choices=("native", "pdf"), default="native")
     b.add_argument("--no-images", action="store_true")
     b.add_argument("--no-verify", action="store_true")
+    b.add_argument("--starnote-shell", help=(
+        "StarNote metadata shell .note (defaults to the bundled 5.4 KB shell)"))
+    b.add_argument("--starnote-page-mode", choices=("source", "a4-fit"), default="source",
+                   help="StarNote canvas: keep source aspect (default) or fit to A4")
+    b.add_argument("--starnote-pressure", choices=("truth", "experimental"), default="truth",
+                   help="StarNote pressure handling; 'truth' makes no fidelity claim")
     b.add_argument("--json", action="store_true")
     b.set_defaults(func=_cmd_batch)
 
