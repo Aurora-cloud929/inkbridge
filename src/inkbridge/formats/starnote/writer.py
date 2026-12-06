@@ -41,7 +41,7 @@ import time
 import uuid
 import zipfile
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from ...ir import NoteDocument, NotePage
 from .assets import apply_page_background, build_image_asset, build_pdf_background

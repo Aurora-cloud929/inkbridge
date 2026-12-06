@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from .proto import ProtoField, parse_point_container, parse_protobuf
+from .proto import parse_point_container, parse_protobuf
 from .util import value
 
 DEFAULT_SHELL = Path(__file__).with_name("shell.note")

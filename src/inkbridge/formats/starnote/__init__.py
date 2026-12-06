@@ -28,7 +28,6 @@ supply your own export instead.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 from ...ir import NoteDocument
 from .shell import DEFAULT_SHELL, ShellError, load_shell
@@ -36,6 +35,8 @@ from .writer import WARNINGS, StarNoteWriteError, verify_starnote, write_starnot
 
 __all__ = [
     "DEFAULT_SHELL",
+    "WARNINGS",
+    "load_shell",
     "ShellError",
     "StarNoteWriteError",
     "read_starnote",
