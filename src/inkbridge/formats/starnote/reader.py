@@ -182,6 +182,26 @@ def _is_active_shape_zip(name: str, doc_id: str) -> bool:
     )
 
 
+def _is_cover_template(entries: Dict[str, bytes], doc_id: str, page_id: str) -> bool:
+    """Detect StarNote's built-in notebook cover template (e.g. ``cover_*.svg``)."""
+    for cand in (
+        f"{doc_id}/template/json/{page_id}.template_json",
+        f"{doc_id}/document/{doc_id}/template/json/{page_id}.template_json",
+    ):
+        raw = entries.get(cand)
+        if not raw:
+            continue
+        obj = _loads_json(raw)
+        if not obj:
+            continue
+        img_attr = (obj.get("properties") or {}).get("imageAttr")
+        if isinstance(img_attr, dict):
+            rel = str(img_attr.get("relativePath") or "").lower()
+            if "cover" in PurePosixPath(rel).name or "/cover" in rel:
+                return True
+    return False
+
+
 def _extract_template_bg_rgb(
     entries: Dict[str, bytes],
     doc_id: str,
@@ -523,7 +543,19 @@ def read_starnote(
                 )
                 page_strokes.setdefault(file_page_id, []).append((layer, shape_seq, stroke))
 
-    # 6. Assemble NotePages and PDF attachments.
+    # 6. Filter out empty StarNote built-in cover pages when real content pages exist.
+    filtered_records: List[dict] = []
+    for rec in page_records:
+        pid = rec["page_id"]
+        has_pdf = rec["content_type"] == "import_pdf" or rec["content_path"].lower().endswith(".pdf")
+        has_content = bool(page_strokes.get(pid) or page_images.get(pid) or has_pdf)
+        if not has_content and _is_cover_template(entries, doc_id, pid):
+            continue
+        filtered_records.append(rec)
+    if filtered_records:
+        page_records = filtered_records
+
+    # 7. Assemble NotePages and PDF attachments.
     pdf_attachments: Dict[str, bytes] = {}
     pdf_id_by_entry: Dict[str, str] = {}
     pdf_info_cache: Dict[str, Tuple[int, Dict[Tuple[int, int], int]]] = {}

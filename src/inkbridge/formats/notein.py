@@ -34,6 +34,40 @@ from .notein_schema import (
 NOTEIN_LONG_EDGE = 1754.0  # Notein standard A4 long edge (1240 x 1754)
 
 
+def _blank_lambda_theme(color_int: int, ori: str, width: float, height: float) -> dict:
+    """Build a Notein-native blank solid-color LambdaPaperTheme.
+
+    Notein does not paint a bare top-level ``ColorPaperTheme`` (it renders a
+    grey fallback card); real Notein notebooks always wrap ``ColorPaperTheme``
+    inside ``LambdaPaperTheme`` with ``category`` and a ``paperStyle``.  Using
+    ``NewLinePaperStyle`` with ``foregroundAlpha=0.0`` and ``topPadding`` past
+    the page bottom renders crisp solid-color blank paper with zero lines.
+    """
+    short_edge = float(min(width, height))
+    long_edge = float(max(width, height))
+    return {
+        "type": "com.orion.notein.domain.models.papertheme.LambdaPaperTheme",
+        "baseTheme": {
+            "type": "com.orion.notein.domain.models.papertheme.ColorPaperTheme",
+            "color": color_int,
+        },
+        "category": {"id": 4097, "name": "基本"},
+        "name": "",
+        "orientation": ori,
+        "paperStyle": {
+            "type": "com.orion.notein.domain.models.papertheme.paperstyle.NewLinePaperStyle",
+            "foregroundAlpha": 0.0,
+            "requiredItemSpace": long_edge,
+            "bottomPadding": 0.0,
+            "leftPadding": 0.0,
+            "paperHeight": long_edge,
+            "paperWidth": short_edge,
+            "rightPadding": 0.0,
+            "topPadding": long_edge + 100.0,
+        },
+    }
+
+
 def _argb_int_to_rgba(val: int) -> Tuple[float, float, float, float]:
     u = val & 0xFFFFFFFF
     return (
@@ -342,12 +376,7 @@ def write_notein(doc: NoteDocument, out_path: Path) -> dict:
             ensure_ascii=False,
         )
         def_theme = json.dumps(
-            {
-                "type": "com.orion.notein.domain.models.papertheme.ColorPaperTheme",
-                "color": -1,
-                "name": "",
-                "orientation": "VERTICAL",
-            },
+            _blank_lambda_theme(-1, "VERTICAL", 1240.0, 1754.0),
             ensure_ascii=False,
         )
         cur.execute(
@@ -419,12 +448,7 @@ def write_notein(doc: NoteDocument, out_path: Path) -> dict:
                 }
             else:
                 spec_name = "A4"
-                paper_theme = {
-                    "type": "com.orion.notein.domain.models.papertheme.ColorPaperTheme",
-                    "color": color_int,
-                    "name": "",
-                    "orientation": ori,
-                }
+                paper_theme = _blank_lambda_theme(color_int, ori, cw, ch)
 
             paper_spec = {
                 "height": spec_h,

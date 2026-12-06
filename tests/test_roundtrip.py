@@ -479,6 +479,30 @@ class TestSixWayConversion(unittest.TestCase):
         self.assertEqual(res_hw["stats"]["images"], 1)
         self.assertEqual(res_hw["stats"]["strokes"], 1)
 
+    def test_notein_blank_page_uses_lambda_paper_theme(self) -> None:
+        """Regression test: Notein blank pages must wrap ColorPaperTheme in LambdaPaperTheme."""
+        import sqlite3
+        import zipfile
+
+        out_in = self.tmp / "lambda_theme.in"
+        write_document(self.doc, out_in, target_format="notein")
+        self.assertTrue(verify_file(out_in, fmt="notein")["ok"])
+
+        with zipfile.ZipFile(out_in, "r") as z:
+            db_name = next(n for n in z.namelist() if n.endswith("_db"))
+            db_path = self.tmp / "check.db"
+            db_path.write_bytes(z.read(db_name))
+
+        con = sqlite3.connect(str(db_path))
+        themes = [json.loads(r[0]) for r in con.execute("SELECT paper_theme FROM PageEntity")]
+        con.close()
+        non_pdf = [t for t in themes if not t["type"].endswith("PdfPaperTheme")]
+        self.assertTrue(non_pdf)
+        for t in non_pdf:
+            self.assertTrue(t["type"].endswith("LambdaPaperTheme"), t)
+            self.assertEqual(t["baseTheme"]["type"], "com.orion.notein.domain.models.papertheme.ColorPaperTheme")
+            self.assertEqual(t["paperStyle"]["foregroundAlpha"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

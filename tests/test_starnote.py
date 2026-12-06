@@ -535,6 +535,55 @@ class TestReader(unittest.TestCase):
         self.assertEqual(len(back.pages), 1)
         self.assertEqual(len(back.pages[0].strokes), 2)
 
+    def test_read_skips_empty_cover_template_page(self):
+        doc = NoteDocument(
+            title="With Cover",
+            pages=[
+                NotePage(page_number=1, width=1400.0, height=2000.0, strokes=[]),
+                NotePage(
+                    page_number=2,
+                    width=1400.0,
+                    height=2000.0,
+                    strokes=[
+                        Stroke(
+                            points=[StrokePoint(100.0, 100.0, 0.7), StrokePoint(300.0, 200.0, 0.7)],
+                            width=3.0,
+                            rgba=(0.0, 0.0, 0.0, 1.0),
+                        )
+                    ],
+                ),
+            ],
+        )
+        out = Path(self.tmp.name) / "cover_src.note"
+        write_starnote(doc, out)
+        entries = read_entries(out)
+
+        # Replace page 1's template_json with a StarNote built-in cover template
+        doc_id = next(k for k in entries if k.endswith("/note/pb/note_info")).split("/")[0]
+        page_key = next(k for k in entries if "/virtual/page/pb/" in k)
+        page_fields = list(parse_protobuf(entries[page_key]))
+        p1_id = field(parse_protobuf(page_fields[0].value), 1).decode()
+        cover_tpl = json.dumps(
+            {
+                "properties": {
+                    "fillAttr": {"color": -6511116, "enableColor": True},
+                    "imageAttr": {"relativePath": "note/templateRes/cover_simple_seal.svg"},
+                }
+            }
+        ).encode()
+        entries[f"{doc_id}/template/json/{p1_id}.template_json"] = cover_tpl
+        entries[f"{doc_id}/document/{doc_id}/template/json/{p1_id}.template_json"] = cover_tpl
+
+        with_cover = Path(self.tmp.name) / "with_cover.note"
+        with zipfile.ZipFile(with_cover, "w", zipfile.ZIP_DEFLATED) as z:
+            for k, v in entries.items():
+                z.writestr(k, v)
+
+        back = read_starnote(with_cover)
+        self.assertEqual(len(back.pages), 1)
+        self.assertEqual(back.pages[0].page_number, 1)
+        self.assertEqual(len(back.pages[0].strokes), 1)
+
 
 class TestPublicApi(unittest.TestCase):
     """Exercise the adapter through inkbridge.convert(), not just directly."""
