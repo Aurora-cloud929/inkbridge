@@ -17,6 +17,8 @@ keywords = [
     "handwriting",
     "converter",
     "ai-skill",
+    "starnote",
+    "onyx-boox",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -46,3 +48,8 @@ inkbridge-gui = "inkbridge.gui:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# The StarNote adapter ships a 5.4 KB metadata shell; without this it is omitted
+# from wheels and installed users hit "shell archive not found".
+[tool.setuptools.package-data]
+"inkbridge.formats.starnote" = ["shell.note"]
