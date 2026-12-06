@@ -174,6 +174,39 @@ def _pdf_xref_map(pdf_bytes: bytes) -> Tuple[int, Dict[Tuple[int, int], int]]:
     return len(reader.pages), xrefs
 
 
+def _is_active_shape_zip(name: str, doc_id: str) -> bool:
+    if not name.endswith(".zip"):
+        return False
+    return name.startswith(f"{doc_id}/shape/") or name.startswith(
+        f"{doc_id}/document/{doc_id}/shape/"
+    )
+
+
+def _extract_template_bg_rgb(
+    entries: Dict[str, bytes],
+    doc_id: str,
+    page_id: str,
+) -> Tuple[float, float, float]:
+    for cand in (
+        f"{doc_id}/template/json/{page_id}.template_json",
+        f"{doc_id}/document/{doc_id}/template/json/{page_id}.template_json",
+    ):
+        raw = entries.get(cand)
+        if not raw:
+            continue
+        obj = _loads_json(raw)
+        if not obj:
+            continue
+        fill = (obj.get("properties") or {}).get("fillAttr")
+        if isinstance(fill, dict) and fill.get("enableColor"):
+            color = fill.get("color")
+            if isinstance(color, int) and not isinstance(color, bool):
+                r, g, b, a = _decode_argb(color)
+                if a > 0.0:
+                    return (r, g, b)
+    return (1.0, 1.0, 1.0)
+
+
 def _infer_pen_type(rgba: Tuple[float, float, float, float], brush_json: Optional[dict]) -> str:
     if rgba[3] < 0.85:
         return "highlighter"
@@ -353,7 +386,7 @@ def read_starnote(
 
     shape_seq = 0
     for name in sorted(entries):
-        if not (name.startswith(doc_prefix) and name.endswith(".zip") and "/shape/" in name):
+        if not _is_active_shape_zip(name, doc_id):
             continue
         file_page_id = PurePosixPath(name).name.split("#")[0]
         if file_page_id not in live_page_ids:
@@ -561,12 +594,14 @@ def read_starnote(
             st for _, _, st in sorted(page_strokes.get(page_id, ()), key=lambda t: (t[0], t[1]))
         ]
 
+        bg_rgb = _extract_template_bg_rgb(entries, doc_id, page_id)
+
         pages.append(
             NotePage(
                 page_number=idx,
                 width=width,
                 height=height,
-                bg_rgb=(1.0, 1.0, 1.0),
+                bg_rgb=bg_rgb,
                 strokes=ordered_strokes,
                 images=ordered_imgs,
                 pdf_bg=pdf_bg,

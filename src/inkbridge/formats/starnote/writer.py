@@ -511,6 +511,8 @@ def verify_starnote(path: Path) -> dict:
     for name, data in entries.items():
         if not name.endswith(".zip"):
             continue
+        if not (name.startswith(f"{doc_id}/shape/") or name.startswith(f"{doc_id}/document/{doc_id}/shape/")):
+            continue
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for member in z.namelist():
                 for f in parse_protobuf(z.read(member)):
@@ -525,7 +527,7 @@ def verify_starnote(path: Path) -> dict:
                         continue
                     stats["models"] += 1
                     kind = value(model, 12)
-                    layer = value(model, 6)
+                    layer = value(model, 6) or 0
                     if kind is not None:
                         stats["layers"].add((kind, layer))
                     if kind == 19:

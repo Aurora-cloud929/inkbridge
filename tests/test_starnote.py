@@ -511,6 +511,30 @@ class TestReader(unittest.TestCase):
         self.assertEqual(len(back.pages), 1)
         self.assertEqual(len(back.pages[0].strokes), 2)
 
+    def test_read_and_verify_ignore_stash_shape_archives(self):
+        out = Path(self.tmp.name) / "src.note"
+        write_starnote(synthetic_document(pages=1, strokes=2), out)
+        entries = read_entries(out)
+
+        doc_id = next(k for k in entries if k.endswith("/note/pb/note_info")).split("/")[0]
+        active_shape = next(k for k in entries if k.startswith(f"{doc_id}/shape/") and k.endswith(".zip"))
+        # Mirror the active shape ZIP into stash/shape/ and stash/archivedShape/ as real StarNote exports do.
+        entries[f"{doc_id}/stash/shape/{Path(active_shape).name}"] = entries[active_shape]
+        entries[f"{doc_id}/stash/archivedShape/1700000000/{Path(active_shape).name}"] = entries[active_shape]
+
+        with_stash = Path(self.tmp.name) / "with_stash.note"
+        with zipfile.ZipFile(with_stash, "w", zipfile.ZIP_DEFLATED) as z:
+            for k, v in entries.items():
+                z.writestr(k, v)
+
+        ver = verify_starnote(with_stash)
+        self.assertTrue(ver["ok"], ver["problems"])
+        self.assertEqual(ver["models"], 2)
+
+        back = read_starnote(with_stash)
+        self.assertEqual(len(back.pages), 1)
+        self.assertEqual(len(back.pages[0].strokes), 2)
+
 
 class TestPublicApi(unittest.TestCase):
     """Exercise the adapter through inkbridge.convert(), not just directly."""
