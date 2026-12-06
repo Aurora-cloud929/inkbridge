@@ -1,9 +1,9 @@
 # InkBridge
 
-**无损 6 向可编辑手写笔记互转工具 + 通用 AI Agent Skill**
-**Lossless 6-Way Editable Handwriting Notebook Converter & Universal AI Agent Skill**
+**无损 6 向可编辑手写笔记互转工具 + StarNote 单向导出 + 通用 AI Agent Skill**
+**Lossless 6-Way Editable Handwriting Notebook Converter, StarNote Export, & Universal AI Agent Skill**
 
-> **华为笔记 (`.hinote`) ↔ GoodNotes 6 (`.goodnotes`) ↔ Notein 一笔记 (`.in`)**
+> **华为笔记 (`.hinote`) ↔ GoodNotes 6 (`.goodnotes`) ↔ Notein 一笔记 (`.in`) → StarNote (`.note`)**
 > 全部 6 个方向均保留：**压感矢量笔迹**（可套索、可橡皮擦、可改色） + **原生可编辑浮动图片**（可移动、缩放、旋转） + **无损矢量 PDF 底图**（按画布比例居中对齐，页边批注零裁切）。
 
 ---
@@ -18,6 +18,13 @@
 | **GoodNotes 6 `.goodnotes` → Notein `.in`** | ✅ | ✅ | ✅ |
 | **Notein `.in` → GoodNotes 6 `.goodnotes`** | ✅ | ✅ | ✅ |
 | **Notein `.in` → 华为笔记 `.hinote`** | ✅ | ✅ | ✅ |
+| **华为笔记 `.hinote` → StarNote `.note`** | ⚠️ 矢量无压感 | ✅ | ✅ |
+| **GoodNotes 6 `.goodnotes` → StarNote `.note`** | ⚠️ 矢量无压感 | ✅ | ✅ |
+| **Notein `.in` → StarNote `.note`** | ⚠️ 矢量无压感 | ✅ | ✅ |
+
+> **StarNote 为单向导出（write-only）**：可把任意源格式写成星笔记 `.note`，由 StarNote 官方导入后为原生可套索编辑的笔迹；暂不支持读回 `.note`（`read_starnote` 会抛出明确的 `NotImplementedError`）。
+> **压感不保真**：点记录中第四个 opaque 字段语义未知，写入时复用已验证的原生编码序列，因此不保留源文件压感差异；笔迹时间戳按 10ms 间隔离散合成。
+> **图层固定**：图片统一置于图层 1（`id=0`）、墨迹置于图层 2（`id=1`），不保留源文件图片/墨迹交错层级；PDF 仅保留可见矢量与文字内容，表单、注释、链接不作保证。
 
 - **双形态交付**：
   1. **普通工具**：Python 包 / CLI (`inkbridge`) / 桌面图形界面 (`inkbridge-gui`) / GitHub Actions 自动打包的 **Windows `.exe`、macOS `.app`、Linux 二进制**。
@@ -47,7 +54,7 @@ pip install -e .
 # 查看笔记结构（页数、笔画、图片、PDF 底图）
 inkbridge inspect my_note.hinote
 
-# 单文件互转（自动识别源格式，--to 支持 goodnotes / hinote / notein）
+# 单文件互转（自动识别源格式，--to 支持 goodnotes / hinote / notein / starnote）
 inkbridge convert my_note.hinote --to goodnotes -o my_note.goodnotes
 inkbridge convert my_note.goodnotes --to notein -o my_note.in
 inkbridge convert my_note.in --to hinote -o my_note.hinote

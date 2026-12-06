@@ -179,6 +179,7 @@ def main() -> int:
         ("GoodNotes 6 (.goodnotes)", "goodnotes"),
         ("华为笔记 (.hinote)", "hinote"),
         ("Notein 一笔记 (.in)", "notein"),
+        ("StarNote (.note)", "starnote"),
     ):
         ttk.Radiobutton(row1, text=label, value=val, variable=target_var).pack(side="left", padx=8)
 

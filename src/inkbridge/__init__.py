@@ -48,8 +48,13 @@ def convert(
     image_mode: str = "native",
     include_images: bool = True,
     verify: bool = True,
+    starnote_options: Optional[dict] = None,
 ) -> dict:
-    """Convert any supported notebook (.hinote / .goodnotes / .in) to any other format."""
+    """Convert any supported notebook (.hinote / .goodnotes / .in / .note) to any other format.
+
+    ``starnote_options`` is only used when the target is StarNote; see
+    :func:`inkbridge.formats.starnote.write_starnote`.
+    """
     t0 = time.time()
     in_p = Path(input_path).expanduser().resolve()
     src_fmt = normalize_format(source_format) if source_format else detect_format(in_p)
@@ -62,7 +67,7 @@ def convert(
     if output_path is None:
         ext = FORMAT_EXTENSIONS[dst_fmt]
         stem = in_p.name
-        for suf in (".hinote.bin", ".hinote", ".goodnotes", ".in"):
+        for suf in (".hinote.bin", ".hinote", ".goodnotes", ".note", ".in"):
             if stem.lower().endswith(suf):
                 stem = stem[: -len(suf)]
                 break
@@ -70,7 +75,8 @@ def convert(
     else:
         out_p = Path(output_path).expanduser().resolve()
 
-    stats = write_document(doc, out_p, target_format=dst_fmt, stroke_mode=stroke_mode, image_mode=image_mode)
+    stats = write_document(doc, out_p, target_format=dst_fmt, stroke_mode=stroke_mode,
+                           image_mode=image_mode, starnote_options=starnote_options)
     ver = verify_document(out_p, fmt=dst_fmt) if verify else None
     elapsed = round(time.time() - t0, 3)
 

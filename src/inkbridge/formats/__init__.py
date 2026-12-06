@@ -10,11 +10,13 @@ from ..ir import NoteDocument
 from .goodnotes import read_goodnotes, verify_goodnotes, write_goodnotes
 from .hinote import read_hinote, verify_hinote, write_hinote
 from .notein import read_notein, verify_notein, write_notein
+from .starnote import read_starnote, verify_starnote, write_starnote
 
 FORMAT_EXTENSIONS = {
     "hinote": ".hinote",
     "goodnotes": ".goodnotes",
     "notein": ".in",
+    "starnote": ".note",
 }
 
 FORMAT_ALIASES = {
@@ -30,13 +32,19 @@ FORMAT_ALIASES = {
     "in": "notein",
     ".in": "notein",
     "yibiji": "notein",
+    "starnote": "starnote",
+    "note": "starnote",
+    "boox": "starnote",
+    "onyx": "starnote",
+    ".note": "starnote",
 }
 
 
 def normalize_format(fmt: str) -> str:
     key = fmt.strip().lower()
     if key not in FORMAT_ALIASES:
-        raise ValueError(f"Unsupported format {fmt!r}. Supported: hinote, goodnotes, notein")
+        raise ValueError(
+            f"Unsupported format {fmt!r}. Supported: hinote, goodnotes, notein, starnote")
     return FORMAT_ALIASES[key]
 
 
@@ -49,6 +57,8 @@ def detect_format(path: Path) -> str:
         return "goodnotes"
     if low.endswith(".in"):
         return "notein"
+    if low.endswith(".note"):
+        return "starnote"
 
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path, "r") as z:
@@ -59,6 +69,8 @@ def detect_format(path: Path) -> str:
                 return "notein"
             if any(n.endswith(".jhinote") for n in names):
                 return "hinote"
+            if any(n.endswith("/note/pb/note_info") for n in names):
+                return "starnote"
 
     raise ValueError(f"Cannot detect notebook format for: {path}")
 
@@ -77,6 +89,8 @@ def read_document(
         return read_goodnotes(path, page_filter=page_filter, include_images=include_images)
     if src_fmt == "notein":
         return read_notein(path, page_filter=page_filter, include_images=include_images)
+    if src_fmt == "starnote":
+        return read_starnote(path, page_filter=page_filter, include_images=include_images)
     raise ValueError(f"Unsupported source format: {src_fmt}")
 
 
@@ -87,14 +101,20 @@ def write_document(
     target_format: str,
     stroke_mode: str = "vector",
     image_mode: str = "native",
+    starnote_options: Optional[dict] = None,
 ) -> dict:
     dst_fmt = normalize_format(target_format)
+    starnote_options = dict(starnote_options or {})
     if dst_fmt == "hinote":
         res = write_hinote(doc, out_path)
     elif dst_fmt == "goodnotes":
         res = write_goodnotes(doc, out_path, stroke_mode=stroke_mode, image_mode=image_mode)
     elif dst_fmt == "notein":
         res = write_notein(doc, out_path)
+    elif dst_fmt == "starnote":
+        kwargs = dict(starnote_options)
+        kwargs.setdefault("title", doc.title or None)
+        res = write_starnote(doc, out_path, **kwargs)
     else:
         raise ValueError(f"Unsupported target format: {dst_fmt}")
     if "size_mb" not in res and "output_bytes" in res:
@@ -110,6 +130,8 @@ def verify_document(path: Path, *, fmt: Optional[str] = None) -> dict:
         res = verify_goodnotes(path)
     elif f == "notein":
         res = verify_notein(path)
+    elif f == "starnote":
+        res = verify_starnote(path)
     else:
         raise ValueError(f"Unsupported format: {f}")
     if "ok" not in res:

@@ -102,6 +102,12 @@ def _cmd_convert(args: argparse.Namespace) -> int:
         image_mode=args.image_mode,
         include_images=not args.no_images,
         verify=not args.no_verify,
+        starnote_options=dict(
+            shell_path=args.starnote_shell,
+            page_mode=args.starnote_page_mode,
+            pressure=args.starnote_pressure,
+        ) if args.starnote_shell or args.starnote_page_mode != "source"
+          or args.starnote_pressure != "truth" else None,
     )
     _print_result(res, args.json)
     return 0
@@ -207,7 +213,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument(
         "--to",
         required=True,
-        help="Target format: hinote | goodnotes | notein (aliases: gn, in, huawei)",
+        help="Target format: hinote | goodnotes | notein | starnote "
+             "(aliases: gn, in, huawei, note, boox)",
     )
     c.add_argument("-o", "--output", help="Output file path (defaults next to input)")
     c.add_argument("--from", dest="from_format", help="Override auto-detected source format")
@@ -227,6 +234,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     c.add_argument("--no-images", action="store_true", help="Skip floating images")
     c.add_argument("--no-verify", action="store_true", help="Skip post-write verification")
+    c.add_argument("--starnote-shell", help=(
+        "StarNote metadata shell .note (defaults to the bundled 5.4 KB shell)"))
+    c.add_argument("--starnote-page-mode", choices=("source", "a4-fit"), default="source",
+                   help="StarNote canvas: keep source aspect (default) or fit to A4")
+    c.add_argument("--starnote-pressure", choices=("truth", "experimental"), default="truth",
+                   help="StarNote pressure handling; 'truth' makes no fidelity claim")
     c.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     c.set_defaults(func=_cmd_convert)
 
