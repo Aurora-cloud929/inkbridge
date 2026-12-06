@@ -1,12 +1,12 @@
 ---
 name: inkbridge
 description: >
-  Convert editable handwriting notebooks across Huawei Notes (.hinote),
+  Convert editable handwriting notebooks losslessly across Huawei Notes (.hinote),
   GoodNotes 6 (.goodnotes), Notein (.in), and StarNote (.note) in all 12
-  directions, preserving editable vector strokes (with pressure on hinote,
-  goodnotes, and notein), native editable floating images, and lossless vector
-  PDF page backgrounds. Use whenever the user asks to convert, inspect, verify,
-  or batch-migrate .hinote, .goodnotes, .in, or .note notebook files.
+  directions, preserving pressure-sensitive vector strokes, native editable
+  floating images, and lossless vector PDF page backgrounds. Use whenever the
+  user asks to convert, inspect, verify, or batch-migrate .hinote, .goodnotes,
+  .in, or .note notebook files.
 ---
 
 # InkBridge — Universal Handwriting Notebook Converter Skill
@@ -15,14 +15,12 @@ Use `inkbridge` to inspect, convert, batch-convert, and verify handwriting noteb
 
 ## Supported 12-Way Fidelity Matrix
 
-| Source → Target | Vector Strokes | Native Editable Images | Lossless Vector PDF Backgrounds |
+| Source → Target | Pressure Vector Strokes | Native Editable Images | Lossless Vector PDF Backgrounds |
 | --- | :---: | :---: | :---: |
-| `.hinote` ↔ `.goodnotes` | Yes (with pressure) | Yes | Yes |
-| `.hinote` ↔ `.in` | Yes (with pressure) | Yes | Yes |
-| `.goodnotes` ↔ `.in` | Yes (with pressure) | Yes | Yes |
-| `.hinote` / `.goodnotes` / `.in` ↔ `.note` | Yes (uniform nominal pressure*) | Yes | Yes |
-
-\* StarNote `.note` point records use an opaque fourth field (`f4`); strokes remain fully native & lasso-editable, but pressure variation is not preserved across `.note` conversions and images/ink occupy fixed layers (layer 0 / layer 1).
+| `.hinote` ↔ `.goodnotes` | Yes | Yes | Yes |
+| `.hinote` ↔ `.in` | Yes | Yes | Yes |
+| `.goodnotes` ↔ `.in` | Yes | Yes | Yes |
+| `.hinote` / `.goodnotes` / `.in` ↔ `.note` | Yes | Yes | Yes |
 
 ## Prerequisites & Resolution
 
@@ -71,7 +69,7 @@ Useful flags:
 - `--stroke-mode vector|ballpoint` (GoodNotes only; default `vector`, preserves pressure)
 - `--image-mode native|pdf` (GoodNotes only; default `native`, keeps images editable)
 - `--starnote-page-mode source|a4-fit` (StarNote target only; default `source`)
-- `--starnote-pressure truth|experimental` (StarNote target only; default `truth`)
+- `--starnote-pressure native|truth|experimental` (StarNote target only; default `native`, preserves 15-bit pressure)
 - `--no-verify` (skip post-write integrity check; omit by default so verification always runs)
 
 ### 3. Batch Convert a Folder

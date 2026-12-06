@@ -238,11 +238,47 @@ class TestShapeModels(unittest.TestCase):
             counts.append(sum(1 for f in parse_protobuf(raw) if f.number == 1))
         self.assertGreater(max(counts), 1)
 
-    def test_stroke_models_are_type_two_on_ink_layer(self):
+    def test_stroke_models_match_pen_type_on_base_layer(self):
         for model in self.models:
-            self.assertEqual(field(model, 12), 2)
-            self.assertEqual(field(model, 6), 1)
-            self.assertIsNone(field(model, 15))          # not flagged deleted
+            self.assertEqual(field(model, 12), 2)         # synthetic_document uses ballpoint
+            self.assertIsNone(field(model, 6))            # single native layer 0 (omitted)
+            self.assertIsNone(field(model, 15))           # not flagged deleted
+
+    def test_fountain_pen_uses_kind_five_and_preserves_pressure(self):
+        doc = NoteDocument(
+            title="Pressure Ramp",
+            pages=[
+                NotePage(
+                    page_number=1,
+                    width=1400.0,
+                    height=2000.0,
+                    strokes=[
+                        Stroke(
+                            points=[
+                                StrokePoint(100.0, 200.0, 0.10),
+                                StrokePoint(300.0, 250.0, 0.50),
+                                StrokePoint(500.0, 300.0, 0.95),
+                            ],
+                            width=8.0,
+                            rgba=(0.8, 0.1, 0.1, 1.0),
+                            pen_type="fountain",
+                        )
+                    ],
+                )
+            ],
+        )
+        out = Path(self.tmp.name) / "fountain.note"
+        write_starnote(doc, out)
+        models = shape_models(read_entries(out))
+        self.assertEqual(len(models), 1)
+        self.assertEqual(field(models[0], 12), 5)
+        back = read_starnote(out)
+        st = back.pages[0].strokes[0]
+        self.assertEqual(st.pen_type, "fountain")
+        ps = [pt.pressure for pt in st.points]
+        self.assertAlmostEqual(ps[0], 0.10, delta=0.02)
+        self.assertAlmostEqual(ps[1], 0.50, delta=0.02)
+        self.assertAlmostEqual(ps[2], 0.95, delta=0.02)
 
     def test_three_uuid_roles_are_distinct(self):
         containers = point_containers(self.entries)

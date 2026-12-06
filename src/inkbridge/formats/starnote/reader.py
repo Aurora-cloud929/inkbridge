@@ -227,13 +227,32 @@ def _extract_template_bg_rgb(
     return (1.0, 1.0, 1.0)
 
 
-def _infer_pen_type(rgba: Tuple[float, float, float, float], brush_json: Optional[dict]) -> str:
+def _decode_f4_pressure(f4: int, max_pressure: float = 32767.0) -> Optional[float]:
+    """Decode StarNote's packed ``>bbH`` point f4 field: (int8 tilt_x, int8 tilt_y, uint16 pressure)."""
+    p_raw = int(f4) & 0x7FFF
+    if p_raw <= 0 or not math.isfinite(max_pressure) or max_pressure <= 0:
+        return None
+    return max(0.05, min(1.0, p_raw / max_pressure))
+
+
+def _infer_pen_type(
+    rgba: Tuple[float, float, float, float],
+    brush_json: Optional[dict],
+    kind: object = None,
+    pressures: Optional[List[float]] = None,
+) -> str:
     if rgba[3] < 0.85:
         return "highlighter"
     if isinstance(brush_json, dict):
         alpha_factor = brush_json.get("alphaFactor")
         if isinstance(alpha_factor, (int, float)) and alpha_factor < 0.85:
             return "highlighter"
+    if kind == 5:
+        return "fountain"
+    if kind == 2:
+        return "ballpoint"
+    if pressures and (max(pressures) - min(pressures)) > 0.08:
+        return "fountain"
     return "ballpoint"
 
 
@@ -524,15 +543,31 @@ def read_starnote(
                     width = 3.0
 
                 brush_json = _loads_json(value(model, 11))
-                pen_type = _infer_pen_type(rgba, brush_json)
+                max_pressure = 32767.0
+                if isinstance(brush_json, dict):
+                    mp = brush_json.get("maxPressure")
+                    if isinstance(mp, (int, float)) and math.isfinite(mp) and mp > 0:
+                        max_pressure = float(mp)
 
                 pts: List[StrokePoint] = []
+                decoded_ps: List[float] = []
                 for pt in block.points:
                     tx, ty = _apply_matrix(mat, pt.x, pt.y)
                     if math.isfinite(tx) and math.isfinite(ty):
-                        pts.append(StrokePoint(x=tx - rect_left, y=ty - rect_top, pressure=0.75))
+                        pr = _decode_f4_pressure(pt.f4, max_pressure)
+                        if pr is not None:
+                            decoded_ps.append(pr)
+                        pts.append(
+                            StrokePoint(
+                                x=tx - rect_left,
+                                y=ty - rect_top,
+                                pressure=pr if pr is not None else 0.75,
+                            )
+                        )
                 if not pts:
                     continue
+
+                pen_type = _infer_pen_type(rgba, brush_json, kind=kind, pressures=decoded_ps)
 
                 stroke = Stroke(
                     points=pts,

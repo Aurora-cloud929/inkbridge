@@ -981,7 +981,7 @@ def _stroke_content(
             if stroke.pen_type in ("ballpoint", "highlighter"):
                 hw = max(0.25, stroke.width * scale * 0.5)
             else:
-                p_mult = max(0.45, min(1.15, 0.40 + 0.60 * pt.pressure))
+                p_mult = max(0.25, min(1.15, 0.20 + 0.80 * pt.pressure))
                 hw = max(0.25, stroke.width * p_mult * scale * 0.5)
             pts_xyr.append((pt.x * scale, pt.y * scale, hw))
         if stroke.pen_type == "highlighter" and rgba[3] > 0.5:

@@ -235,11 +235,7 @@ class TestSixWayConversion(unittest.TestCase):
             ver = verify_file(out, fmt=fmt)
             self.assertTrue(ver.get("ok"), f"{fmt} verify failed: {ver}")
             back = read_document(out, fmt=fmt)
-            self._assert_doc_fidelity(
-                back,
-                f"native-{fmt}",
-                check_pressure=(fmt != "starnote"),
-            )
+            self._assert_doc_fidelity(back, f"native-{fmt}", check_pressure=True)
 
     def test_all_twelve_directions_and_roundtrips(self) -> None:
         formats = ("hinote", "goodnotes", "notein", "starnote")
@@ -253,13 +249,12 @@ class TestSixWayConversion(unittest.TestCase):
             for dst in formats:
                 if src == dst:
                     continue
-                pres = "starnote" not in (src, dst)
                 step1 = self.tmp / f"{src}_to_{dst}{FORMAT_EXTENSIONS[dst]}"
                 res1 = convert(seeds[src], dst, step1, verify=True)
                 self.assertTrue(res1["ok"])
                 self.assertTrue(res1["verify"]["ok"])
                 doc1 = read_document(step1, fmt=dst)
-                self._assert_doc_fidelity(doc1, f"{src}->{dst}", check_pressure=pres)
+                self._assert_doc_fidelity(doc1, f"{src}->{dst}", check_pressure=True)
 
                 # Round-trip back to src
                 step2 = self.tmp / f"{src}_to_{dst}_to_{src}{FORMAT_EXTENSIONS[src]}"
@@ -267,10 +262,10 @@ class TestSixWayConversion(unittest.TestCase):
                 self.assertTrue(res2["ok"])
                 self.assertTrue(res2["verify"]["ok"])
                 doc2 = read_document(step2, fmt=src)
-                self._assert_doc_fidelity(doc2, f"{src}->{dst}->{src}", check_pressure=pres)
+                self._assert_doc_fidelity(doc2, f"{src}->{dst}->{src}", check_pressure=True)
 
     def test_four_format_full_chain_loop(self) -> None:
-        """Full 4-hop chain: hinote -> goodnotes -> notein -> starnote -> hinote."""
+        """Full 4-hop chain: hinote -> goodnotes -> notein -> starnote -> hinote (with pressure)."""
         p_hw = self.tmp / "chain_0.hinote"
         write_document(self.doc, p_hw, target_format="hinote")
 
@@ -290,7 +285,7 @@ class TestSixWayConversion(unittest.TestCase):
             self.assertTrue(res["verify"]["ok"], f"chain verify -> {dst_fmt} failed: {res}")
 
         final_doc = read_document(p_hw2, fmt="hinote")
-        self._assert_doc_fidelity(final_doc, "4-hop-chain", check_pressure=False)
+        self._assert_doc_fidelity(final_doc, "4-hop-chain", check_pressure=True)
 
     def test_cli_json_commands(self) -> None:
         seed = self.tmp / "cli_seed.hinote"

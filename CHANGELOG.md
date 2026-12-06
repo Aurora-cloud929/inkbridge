@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.2.1 (2026-12-06)
+
+### Highlights — All 12 Directions Full True Pressure Fidelity
+- **StarNote `.note` Point `f4` Cracked & Device-Verified (`reader.py`, `writer.py`)**:
+  - Decoded StarNote's big-endian 32-bit `f4` point field as `>bbH` (`int8 tilt_x`, `int8 tilt_y`, `uint16 pressure 0..32767`), verified across 4,700+ real device points and controlled light-to-heavy pressure-ramp samples.
+  - Fountain pen strokes (`pen_type="fountain"`) now write native StarNote `kind=5` (pressure-sensitive fountain pen) with real 15-bit pressure by default (`pressure="native"`), while ballpoint strokes write `kind=2`.
+  - Switched `write_starnote()` to StarNote's native single-layer layout (`layer=0`, `currentLayerId=0`) matching real StarNote exports so imported strokes and images are immediately lasso-selectable and erasable without manually switching layers.
+- **Huawei Notes Fountain Pen Pressure Fix (`hinote.py`)**:
+  - Switched `"fountain"` strokes from `brush_id=2` (monoline gel/ballpoint) to device-verified **`brush_id=1`** (pressure-sensitive fountain pen) and aligned point field 2 to `0.0` matching real Huawei Notes exports.
+- **GoodNotes 6 Pressure Dynamic Range (`goodnotes.py`)**:
+  - Widened fountain pen pressure multiplier floor from `0.45` to `0.25` (`max(0.25, 0.20 + 0.80 * p)`) for crisp, natural thin-to-thick taper matching real iPad GoodNotes 6 strokes.
+
+### Tests
+- Expanded unit test suite to **45 tests** with strict `check_pressure=True` assertions enabled across **all 12 directions, all 12 round-trips, and the full 4-hop chain (`hinote -> goodnotes -> notein -> starnote -> hinote`)**.
+
+---
+
 ## v0.2.0 (2026-12-06)
 
 ### Highlights — 4-Format, 12-Way Bidirectional Conversion

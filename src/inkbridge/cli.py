@@ -107,7 +107,7 @@ def _cmd_convert(args: argparse.Namespace) -> int:
             page_mode=args.starnote_page_mode,
             pressure=args.starnote_pressure,
         ) if args.starnote_shell or args.starnote_page_mode != "source"
-          or args.starnote_pressure != "truth" else None,
+          or args.starnote_pressure != "native" else None,
     )
     _print_result(res, args.json)
     return 0
@@ -140,7 +140,7 @@ def _cmd_batch(args: argparse.Namespace) -> int:
         )
         if args.starnote_shell
         or args.starnote_page_mode != "source"
-        or args.starnote_pressure != "truth"
+        or args.starnote_pressure != "native"
         else None
     )
 
@@ -251,8 +251,8 @@ def build_parser() -> argparse.ArgumentParser:
         "StarNote metadata shell .note (defaults to the bundled 5.4 KB shell)"))
     c.add_argument("--starnote-page-mode", choices=("source", "a4-fit"), default="source",
                    help="StarNote canvas: keep source aspect (default) or fit to A4")
-    c.add_argument("--starnote-pressure", choices=("truth", "experimental"), default="truth",
-                   help="StarNote pressure handling; 'truth' makes no fidelity claim")
+    c.add_argument("--starnote-pressure", choices=("native", "truth", "experimental"), default="native",
+                   help="StarNote pressure encoding: 'native' packs real >bbH pressure (default)")
     c.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     c.set_defaults(func=_cmd_convert)
 
@@ -280,8 +280,8 @@ def build_parser() -> argparse.ArgumentParser:
         "StarNote metadata shell .note (defaults to the bundled 5.4 KB shell)"))
     b.add_argument("--starnote-page-mode", choices=("source", "a4-fit"), default="source",
                    help="StarNote canvas: keep source aspect (default) or fit to A4")
-    b.add_argument("--starnote-pressure", choices=("truth", "experimental"), default="truth",
-                   help="StarNote pressure handling; 'truth' makes no fidelity claim")
+    b.add_argument("--starnote-pressure", choices=("native", "truth", "experimental"), default="native",
+                   help="StarNote pressure encoding: 'native' packs real >bbH pressure (default)")
     b.add_argument("--json", action="store_true")
     b.set_defaults(func=_cmd_batch)
 

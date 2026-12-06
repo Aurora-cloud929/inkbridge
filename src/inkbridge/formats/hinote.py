@@ -206,8 +206,14 @@ def encode_pencilengine_bin(
         struct.pack_into(">QffIIQQ", meta, 0, created, 0.0, float(npts - 1), 0x01000000, 0xFFFFFFFF, created, created + npts * 4)
 
         # Brush block (48 bytes) — B, G, R, A order!
+        # Device-verified Huawei Notes brush_id: 1 = fountain (pressure taper), 0 = ballpoint, 2 = gel/highlighter
         r, g, b, a = st.rgba
-        brush_id = 0 if st.pen_type == "ballpoint" else 2
+        if st.pen_type == "ballpoint":
+            brush_id = 0
+        elif st.pen_type == "highlighter":
+            brush_id = 2
+        else:
+            brush_id = 1
         brush_w = max(0.5, st.width * scale_x * width_scale)
         opacity = a if st.pen_type == "highlighter" else 1.0
         a_col = 1.0 if st.pen_type == "highlighter" else a
@@ -226,7 +232,7 @@ def encode_pencilengine_bin(
                 i * 36,
                 float(pt.x * scale_x),
                 float(pt.y * scale_y),
-                float(i * 4.0),
+                0.0,
                 pr,
                 0.0,
                 0.0,

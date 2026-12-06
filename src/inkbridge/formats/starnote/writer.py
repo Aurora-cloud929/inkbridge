@@ -66,14 +66,8 @@ WARNINGS = (
     "PDF backgrounds retain vector content through pypdf imposition; original "
     "images are embedded byte-for-byte. Interactive annotations, forms and links "
     "are not guaranteed.",
-    "Point f4 semantics are unknown: the writer replays a verified native code "
-    "sequence, so source pressure variation is not preserved.",
-    "All pen kinds are written as native type 2; source brush-specific rendering "
-    "and highlighter blending are not reproduced.",
-    "Stroke sample timing is synthesised at 10 ms intervals; original pen speed "
-    "and audio synchronisation are not retained.",
-    "Images are placed on layer 0 and ink on layer 1; the original interleaved "
-    "image/ink stacking is not retained.",
+    "Stroke sample timing is synthesised at 10 ms intervals; original pen speed and "
+    "audio synchronisation are not retained.",
 )
 
 
@@ -200,13 +194,20 @@ def _verify_entries(entries: Dict[str, bytes], doc_id: str,
     return len(expected)
 
 
+def _encode_f4_pressure(pressure: float, *, tilt_x: int = 0, tilt_y: int = 15) -> int:
+    """Pack StarNote's big-endian ``>bbH`` point f4 field: (int8 tilt_x, int8 tilt_y, uint16 pressure)."""
+    p_clamped = max(0.0, min(1.0, float(pressure)))
+    p16 = max(1, min(32765, round(p_clamped * 32765))) | 1
+    return struct.unpack(">I", struct.pack(">bbH", tilt_x, tilt_y, p16))[0]
+
+
 def write_starnote(
     doc: NoteDocument,
     out_path: Path,
     *,
     title: Optional[str] = None,
     page_mode: str = "source",
-    pressure: str = "truth",
+    pressure: str = "native",
     shell_path: Optional[Path] = None,
     refuse_overwrite: bool = False,
 ) -> dict:
@@ -218,8 +219,10 @@ def write_starnote(
         title: embedded title; defaults to ``doc.title``.
         page_mode: ``"source"`` keeps the source aspect ratio (long edge 2970),
             ``"a4-fit"`` centres into a 2970x2100 A4 canvas.
-        pressure: ``"truth"`` replays a verified native code sequence and makes
-            no fidelity claim; ``"experimental"`` maps pressure to a guessed code.
+        pressure: ``"native"`` (default) packs real 15-bit pressure into
+            StarNote's ``>bbH`` f4 field (tilt_x, tilt_y, pressure); ``"truth"``
+            replays the bundled shell sequence; ``"experimental"`` is an alias
+            for ``"native"``.
         shell_path: alternative shell archive (see :mod:`shell`).
         refuse_overwrite: raise :class:`FileExistsError` instead of replacing.
 
@@ -228,7 +231,7 @@ def write_starnote(
     """
     if page_mode not in ("source", "a4-fit"):
         raise StarNoteWriteError(f"unknown page_mode: {page_mode}")
-    if pressure not in ("truth", "experimental"):
+    if pressure not in ("native", "truth", "experimental"):
         raise StarNoteWriteError(f"unknown pressure mode: {pressure}")
     if not doc.pages:
         raise StarNoteWriteError("document has no pages")
@@ -283,12 +286,11 @@ def write_starnote(
         entries[f"{doc_id}/document/{doc_id}/template/json/{page_id}.template_json"] = shell.template
 
         page_info[page_id] = dict(
-            colorTheme=0, currentLayerId=1, height=height, width=width,
+            colorTheme=0, currentLayerId=0, height=height, width=width,
             isEmpty=not bool(source.strokes or source.images or source.pdf_bg or source.bg_image),
             lastModifyTime=now,
-            layerList=[dict(id=i, lock=False, name=f"图层{i + 1}", opacity=1.0,
-                            show=True, status=0, updatedAt=now) for i in (0, 1)],
-            nextLayerId=2, pageRectFWithMargin=box)
+            layerList=[dict(id=0, lock=False, opacity=1.0, show=True, status=0, updatedAt=now)],
+            nextLayerId=1, pageRectFWithMargin=box)
 
         group, container = str(uuid.uuid4()), str(uuid.uuid4())
         blocks: List[PointBlock] = []
@@ -326,11 +328,11 @@ def write_starnote(
             for i, point in enumerate(stroke.points):
                 if not all(math.isfinite(v) for v in (point.x, point.y, point.pressure)):
                     raise StarNoteWriteError(f"non-finite stroke point on page {source.page_number}")
-                if pressure == "experimental":
-                    code = (0x001B << 16) | round(32767 * max(0.0, min(1.0, point.pressure)))
-                else:
+                if pressure == "truth":
                     count = len(shell.truth.points)
                     code = shell.truth.points[min(count - 1, i * count // len(stroke.points))].f4
+                else:
+                    code = _encode_f4_pressure(point.pressure)
                 points.append(Point.from_values(
                     i * 10, point.x * scale + dx, point.y * scale + dy, code))
 
@@ -343,15 +345,17 @@ def write_starnote(
             if not math.isfinite(stroke_width) or stroke_width <= 0:
                 raise StarNoteWriteError(f"invalid stroke width on page {source.page_number}")
 
-            model = drop(shell.pen, 15, 25)
+            # Device-verified StarNote pen types: 5 = pressure fountain pen, 2 = ballpoint.
+            shape_kind = 5 if stroke.pen_type == "fountain" else 2
+            model = drop(shell.pen, 6, 15, 25)
             for field, wire, val in [
                 (1, 2, stroke_id.encode()), (2, 0, now), (3, 0, now),
                 (4, 0, signed_argb & ((1 << 64) - 1)),
-                (5, 5, struct.pack("<f", stroke_width)), (6, 0, 1),
+                (5, 5, struct.pack("<f", stroke_width)),
                 (7, 2, jb(dict(bottom=max(ys), empty=False, left=min(xs),
                                right=max(xs), top=min(ys)))),
                 (8, 2, jb(dict(isEmpty=False, values=[1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0]))),
-                (12, 0, 2), (16, 2, group.encode()), (18, 2, container.encode()),
+                (12, 0, shape_kind), (16, 2, group.encode()), (18, 2, container.encode()),
             ]:
                 model = setf(model, field, wire, val)
             shapes.append(ProtoField(1, 2, encode_protobuf(model)))
@@ -385,6 +389,7 @@ def write_starnote(
                                          isCloud=False, isGlobal=False, isVisible=False,
                                          resIndex=0, type=0),
                         isUseDocBKGround=False, pageBKGroundMap={}))),
+        (16, 0, 5),
         (20, 2, jb(dict(pageNameList=page_ids))), (21, 2, jb(dict(pageNameList=[]))),
         (29, 2, str(uuid.uuid4()).encode()), (44, 2, jb(dict(pageNameList=[]))),
     ]:
