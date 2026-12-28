@@ -113,6 +113,35 @@ def _cmd_convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_harmony_page_ink(value: str) -> tuple:
+    """Parse one PAGE:SPACING:WIDTH override."""
+    try:
+        page, spacing, width = value.split(":")
+        return int(page), (float(spacing), float(width))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected PAGE:SPACING:WIDTH") from exc
+
+
+def _cmd_export_harmony(args: argparse.Namespace) -> int:
+    """Export HarmonyOS Notein using its separate SQLite format."""
+    from .formats import read_document
+    from .formats.notein_harmony import extract_hinote_textboxes, write_harmony_notein
+
+    source = Path(args.input)
+    document = read_document(source, page_filter=_parse_pages(args.pages),
+                             include_images=not args.no_images)
+    textboxes = extract_hinote_textboxes(source) if detect_format(source) == "hinote" else None
+    page_ink = dict(args.page_ink)
+    if len(page_ink) != len(args.page_ink):
+        raise ValueError("Specify at most one ink override per source page")
+    result = write_harmony_notein(
+        document, Path(args.output), min_dist=args.min_dist, ballpoint_width=args.width,
+        include_images=not args.no_images, textboxes_by_page=textboxes, page_ink=page_ink,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _cmd_batch(args: argparse.Namespace) -> int:
     in_dir = Path(args.input_dir).expanduser().resolve()
     if not in_dir.is_dir():
@@ -255,6 +284,17 @@ def build_parser() -> argparse.ArgumentParser:
                    help="StarNote pressure encoding: 'native' packs real >bbH pressure (default)")
     c.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     c.set_defaults(func=_cmd_convert)
+
+    harmony = sub.add_parser("export-harmony", help="Export an editable HarmonyOS Notein .notein")
+    harmony.add_argument("input", help="An InkBridge-supported input notebook")
+    harmony.add_argument("-o", "--output", required=True, help="Output .notein file")
+    harmony.add_argument("--pages", help="1-based page filter, e.g. '1,3-5'")
+    harmony.add_argument("--no-images", action="store_true", help="Skip floating images")
+    harmony.add_argument("--min-dist", type=float, default=4.0, help="Minimum sample spacing (default: 4)")
+    harmony.add_argument("--width", type=float, default=1.45, help="Ballpoint width (default: 1.45)")
+    harmony.add_argument("--page-ink", action="append", type=_parse_harmony_page_ink, default=[],
+                         metavar="PAGE:SPACING:WIDTH", help="Override ink settings on a source page (repeatable)")
+    harmony.set_defaults(func=_cmd_export_harmony)
 
     # batch
     b = sub.add_parser("batch", help="Batch-convert a directory of notebooks")

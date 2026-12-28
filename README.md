@@ -77,6 +77,25 @@ inkbridge verify my_note.goodnotes
 inkbridge gui
 ```
 
+#### HarmonyOS Notein export
+Use the dedicated exporter for HarmonyOS Notein (`.notein`, content database v27).
+It accepts the same inputs as InkBridge's existing reader.
+
+```sh
+inkbridge export-harmony notes.hinote -o notes.notein
+```
+
+The export can include vector PDF backgrounds, floating images, editable
+handwriting segments, highlight shapes, and text boxes from Huawei Notes.
+The HarmonyOS renderer uses a solid ballpoint brush. The writer simplifies and
+splits curves, so one source stroke can become several editable segments and
+very short marks can disappear. Pressure-based width, image-only backgrounds,
+and the original grouping of highlights are outside this exporter's coverage.
+Use `--min-dist` and `--width` to adjust point spacing and pen width. HarmonyOS
+imports can vary by app version and notebook content. If a page fails to render,
+use the repeatable `--page-ink PAGE:SPACING:WIDTH` option to tune that source page,
+for example `--page-ink 2:4:1.5`. Page numbers are 1-based even when using `--pages`.
+
 #### Python API
 ```python
 import inkbridge
