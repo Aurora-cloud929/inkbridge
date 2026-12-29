@@ -14,8 +14,8 @@ import traceback
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__, convert, inspect_file, verify_file
-from .formats import FORMAT_EXTENSIONS, detect_format, normalize_format
+from . import __version__, _automatic_output_path, convert, inspect_file, verify_file
+from .formats import detect_format, normalize_format
 
 
 def _parse_pages(spec: Optional[str]) -> Optional[List[int]]:
@@ -120,7 +120,6 @@ def _cmd_batch(args: argparse.Namespace) -> int:
     out_dir = Path(args.output_dir).expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     dst_fmt = normalize_format(args.to)
-    ext = FORMAT_EXTENSIONS[dst_fmt]
 
     patterns = ("*.hinote", "*.hinote.bin", "*.goodnotes", "*.in", "*.note")
     files: List[Path] = []
@@ -152,13 +151,7 @@ def _cmd_batch(args: argparse.Namespace) -> int:
             src_fmt = detect_format(f)
             if src_fmt == dst_fmt and not args.allow_same_format:
                 continue
-            rel = f.relative_to(in_dir)
-            stem = rel.name
-            for suf in (".hinote.bin", ".hinote", ".goodnotes", ".note", ".in"):
-                if stem.lower().endswith(suf):
-                    stem = stem[: -len(suf)]
-                    break
-            target_out = out_dir / rel.with_name(f"{stem}{ext}")
+            target_out = _automatic_output_path(f, dst_fmt, out_dir / f.relative_to(in_dir).parent)
             target_out.parent.mkdir(parents=True, exist_ok=True)
             res = convert(
                 f,
