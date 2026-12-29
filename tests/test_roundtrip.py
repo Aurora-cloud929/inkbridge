@@ -335,6 +335,48 @@ class TestSixWayConversion(unittest.TestCase):
         batch = run_cli("batch", str(self.tmp), "--to", "notein", "-o", str(batch_dir), "--json")
         self.assertTrue(batch["ok"])
         self.assertGreaterEqual(batch["succeeded"], 3)
+        outputs = {Path(item["output_path"]) for item in batch["items"]}
+        self.assertEqual(len(outputs), batch["succeeded"])
+        self.assertEqual(outputs, set(batch_dir.resolve().glob("*.in")))
+
+    def test_batch_preserves_same_stem_books_and_existing_target(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from inkbridge.cli import main
+
+        folder = self.tmp / "course"
+        folder.mkdir()
+        for count, fmt in enumerate(("hinote", "notein", "goodnotes"), start=1):
+            doc = NoteDocument(title=f"Lecture {count}", pages=self.doc.pages[:count],
+                               pdf_attachments=self.doc.pdf_attachments)
+            write_document(doc, folder / ("Lecture" + FORMAT_EXTENSIONS[fmt]), target_format=fmt)
+
+        originals = {p: p.read_bytes() for p in folder.iterdir()}
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            code = main(["batch", str(self.tmp), "--to", "goodnotes", "-o", str(self.tmp),
+                         "--recursive", "--json"])
+        self.assertEqual(code, 0, stdout.getvalue())
+        report = json.loads(stdout.getvalue())
+        self.assertEqual(report["succeeded"], 2)
+        for path, data in originals.items():
+            self.assertTrue(path.read_bytes() == data, f"changed original: {path.name}")
+        outputs = {Path(row["output_path"]) for row in report["items"]}
+        self.assertEqual(len(outputs), 2)
+        self.assertEqual({p.parent for p in outputs}, {folder.resolve()})
+        self.assertEqual(sorted(len(read_document(p).pages) for p in outputs), [1, 2])
+
+    def test_implicit_output_preserves_previous_conversions(self) -> None:
+        seed = self.tmp / "Lecture.hinote.bin"
+        write_document(self.doc, seed, target_format="hinote")
+        first = Path(convert(seed, "goodnotes")["output_path"])
+        self.assertEqual(first.name, "Lecture.goodnotes")
+        original = first.read_bytes()
+        second = Path(convert(seed, "goodnotes", pages=[1])["output_path"])
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.read_bytes() == original)
+        self.assertEqual(len(read_document(second).pages), 1)
 
     def test_goodnotes_degenerate_and_ballpoint_strokes(self) -> None:
         """Regression test: 6 identical points & ballpoint strokes must produce valid Schema-24 TPL."""

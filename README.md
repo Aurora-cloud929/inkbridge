@@ -77,6 +77,8 @@ inkbridge verify my_note.goodnotes
 inkbridge gui
 ```
 
+单文件转换未指定输出文件、批量转换或使用桌面端时，已有的同名笔记会保留。例如 `Lecture.goodnotes` 已存在时，新文件依次命名为 `Lecture_converted.goodnotes`、`Lecture_converted_2.goodnotes`。批量处理可从 JSON 的 `items[].output_path` 获取实际路径。单文件 `convert -o` 显式指定的文件仍会被覆盖。
+
 #### Python API
 ```python
 import inkbridge

@@ -36,6 +36,25 @@ __all__ = [
 ]
 
 
+def _automatic_output_path(source: Path, target_format: str, directory: Optional[Path] = None) -> Path:
+    """Choose a free name for an implicit output, including earlier items in a batch."""
+    stem = source.name
+    for suffix in (".hinote.bin", *FORMAT_EXTENSIONS.values()):
+        if stem.lower().endswith(suffix):
+            stem = stem[:-len(suffix)]
+            break
+
+    ext = FORMAT_EXTENSIONS[target_format]
+    candidate = (directory or source.parent) / f"{stem}{ext}"
+    # Preserve the GUI's existing _converted convention for same-format exports.
+    number = 1
+    while candidate.exists() or candidate.is_symlink():
+        suffix = "_converted" if number == 1 else f"_converted_{number}"
+        candidate = candidate.with_name(f"{stem}{suffix}{ext}")
+        number += 1
+    return candidate
+
+
 def convert(
     input_path: str | Path,
     target_format: str,
@@ -52,6 +71,7 @@ def convert(
 ) -> dict:
     """Convert any supported notebook (.hinote / .goodnotes / .in / .note) to any other format.
 
+    Without ``output_path``, choose a free filename next to the input.
     ``starnote_options`` is only used when the target is StarNote; see
     :func:`inkbridge.formats.starnote.write_starnote`.
     """
@@ -65,13 +85,7 @@ def convert(
         doc.title = title
 
     if output_path is None:
-        ext = FORMAT_EXTENSIONS[dst_fmt]
-        stem = in_p.name
-        for suf in (".hinote.bin", ".hinote", ".goodnotes", ".note", ".in"):
-            if stem.lower().endswith(suf):
-                stem = stem[: -len(suf)]
-                break
-        out_p = in_p.with_name(f"{stem}{ext}")
+        out_p = _automatic_output_path(in_p, dst_fmt)
     else:
         out_p = Path(output_path).expanduser().resolve()
 

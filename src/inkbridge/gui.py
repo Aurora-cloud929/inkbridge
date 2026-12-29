@@ -9,8 +9,8 @@ import threading
 from pathlib import Path
 from typing import List
 
-from . import __version__, convert
-from .formats import FORMAT_EXTENSIONS, detect_format
+from . import __version__, _automatic_output_path, convert
+from .formats import detect_format
 
 
 def main() -> int:
@@ -109,23 +109,13 @@ def main() -> int:
         def worker() -> None:
             ok_n = 0
             err_n = 0
-            ext = FORMAT_EXTENSIONS[target_fmt]
             enqueue(f"=== 开始转换 ({len(selected)} 个文件 -> {target_fmt}) ===")
             for idx, src in enumerate(selected, 1):
                 try:
                     src_fmt = detect_format(src)
-                    stem = src.name
-                    for suf in (".hinote.bin", ".hinote", ".goodnotes", ".note", ".in"):
-                        if stem.lower().endswith(suf):
-                            stem = stem[: -len(suf)]
-                            break
+                    dst = _automatic_output_path(src, target_fmt, out_dir)
                     if out_dir is not None:
                         out_dir.mkdir(parents=True, exist_ok=True)
-                        dst = out_dir / f"{stem}{ext}"
-                    else:
-                        dst = src.with_name(f"{stem}{ext}")
-                    if dst.resolve() == src.resolve():
-                        dst = dst.with_name(f"{stem}_converted{ext}")
                     res = convert(
                         src,
                         target_fmt,
