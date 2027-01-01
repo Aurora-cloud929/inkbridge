@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inkbridge"
-version = "0.2.1"
-description = "12-way editable handwriting notebook converter: Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in) <-> StarNote (.note) — CLI, desktop app, and universal AI Agent Skill."
+version = "0.3.0"
+description = "20-way editable handwriting notebook converter: Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in) <-> StarNote (.note) plus StarNote to OneNote ink import kits."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.9"
@@ -18,6 +18,7 @@ keywords = [
     "converter",
     "ai-skill",
     "starnote",
+    "onenote",
     "onyx-boox",
 ]
 classifiers = [
@@ -37,6 +38,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+onenote = ["pypdfium2>=4.20", "Pillow>=9.1"]
 dev = [
     "pytest>=7.0",
     "pyinstaller>=6.0",
@@ -53,3 +55,4 @@ where = ["src"]
 # from wheels and installed users hit "shell archive not found".
 [tool.setuptools.package-data]
 "inkbridge.formats.starnote" = ["shell.note"]
+"inkbridge.formats.onenote" = ["*.ps1", "*.cmd", "README.txt"]

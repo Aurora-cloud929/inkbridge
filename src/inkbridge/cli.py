@@ -39,6 +39,8 @@ def _print_result(data: dict, as_json: bool) -> None:
     if as_json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return
+    if data.get("target_format") == "onenote" and data.get("stats", {}).get("needs_windows_import", True):
+        print("OneNote import kit only. Extract on Windows and run Import.cmd to create a .one section.")
     if "items" in data:
         # Batch report
         print(
@@ -108,6 +110,10 @@ def _cmd_convert(args: argparse.Namespace) -> int:
             pressure=args.starnote_pressure,
         ) if args.starnote_shell or args.starnote_page_mode != "source"
           or args.starnote_pressure != "native" else None,
+        onenote_options=dict(
+            layout=args.onenote_layout,
+            max_pages_per_sheet=args.onenote_max_pages,
+        ),
     )
     _print_result(res, args.json)
     return 0
@@ -122,11 +128,11 @@ def _cmd_batch(args: argparse.Namespace) -> int:
     dst_fmt = normalize_format(args.to)
     ext = FORMAT_EXTENSIONS[dst_fmt]
 
-    patterns = ("*.hinote", "*.hinote.bin", "*.goodnotes", "*.in", "*.note")
+    patterns = ("*.onenote.zip", "*.hinote", "*.hinote.bin", "*.goodnotes", "*.in", "*.note")
     files: List[Path] = []
     it = in_dir.rglob("*") if args.recursive else in_dir.iterdir()
     for p in sorted(it):
-        if not p.is_file():
+        if p.name.startswith("._") or not p.is_file():
             continue
         low = p.name.lower()
         if any(low.endswith(pat[1:]) for pat in patterns):
@@ -154,7 +160,7 @@ def _cmd_batch(args: argparse.Namespace) -> int:
                 continue
             rel = f.relative_to(in_dir)
             stem = rel.name
-            for suf in (".hinote.bin", ".hinote", ".goodnotes", ".note", ".in"):
+            for suf in (".onenote.zip", ".hinote.bin", ".hinote", ".goodnotes", ".note", ".in"):
                 if stem.lower().endswith(suf):
                     stem = stem[: -len(suf)]
                     break
@@ -169,6 +175,10 @@ def _cmd_batch(args: argparse.Namespace) -> int:
                 include_images=not args.no_images,
                 verify=not args.no_verify,
                 starnote_options=starnote_opts,
+                onenote_options=dict(
+                    layout=args.onenote_layout,
+                    max_pages_per_sheet=args.onenote_max_pages,
+                ),
             )
             items.append(res)
             succeeded += 1
@@ -212,8 +222,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="inkbridge",
         description=(
-            "InkBridge — 12-way editable handwriting notebook converter:\n"
-            "Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in) <-> StarNote (.note)"
+            "InkBridge — 20-way editable handwriting notebook converter across 5 formats:\n"
+            "Huawei Notes (.hinote) <-> GoodNotes 6 (.goodnotes) <-> Notein (.in) <-> StarNote (.note) <-> OneNote (.onenote.zip / .one)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -222,14 +232,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     # convert
     c = sub.add_parser("convert", help="Convert a single notebook file")
-    c.add_argument("input", help="Input file (.hinote, .hinote.bin, .goodnotes, .in, .note)")
+    c.add_argument("input", help="Input file (.hinote, .hinote.bin, .goodnotes, .in, .note, .onenote.zip, OneNote .xml)")
     c.add_argument(
         "--to",
         required=True,
-        help="Target format: hinote | goodnotes | notein | starnote "
-             "(aliases: gn, in, huawei, note, boox)",
+        help="Target format: hinote | goodnotes | notein | starnote | onenote "
+             "(aliases: gn, in, huawei, note, boox, one)",
     )
-    c.add_argument("-o", "--output", help="Output file path (defaults next to input)")
+    c.add_argument("-o", "--output", help="Output path (OneNote: .onenote.zip or .one on Windows desktop)")
     c.add_argument("--from", dest="from_format", help="Override auto-detected source format")
     c.add_argument("--title", help="Override document title")
     c.add_argument("--pages", help="1-based page filter, e.g. '1,3-5'")
@@ -253,6 +263,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="StarNote canvas: keep source aspect (default) or fit to A4")
     c.add_argument("--starnote-pressure", choices=("native", "truth", "experimental"), default="native",
                    help="StarNote pressure encoding: 'native' packs real >bbH pressure (default)")
+    c.add_argument("--onenote-layout", choices=("single", "split"), default="single",
+                   help="OneNote page layout: 'single' stacks pages onto one continuous OneNote page (default); 'split' creates one OneNote page per StarNote page")
+    c.add_argument("--onenote-max-pages", type=int, default=50,
+                   help="Max StarNote pages per OneNote page when --onenote-layout=single (default: 50)")
     c.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     c.set_defaults(func=_cmd_convert)
 
@@ -262,8 +276,8 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument(
         "--to",
         required=True,
-        help="Target format: hinote | goodnotes | notein | starnote "
-             "(aliases: gn, in, huawei, note, boox)",
+        help="Target format: hinote | goodnotes | notein | starnote | onenote "
+             "(aliases: gn, in, huawei, note, boox, one)",
     )
     b.add_argument("-o", "--output-dir", required=True, help="Output directory")
     b.add_argument("-r", "--recursive", action="store_true", help="Recurse into subdirectories")
@@ -282,6 +296,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="StarNote canvas: keep source aspect (default) or fit to A4")
     b.add_argument("--starnote-pressure", choices=("native", "truth", "experimental"), default="native",
                    help="StarNote pressure encoding: 'native' packs real >bbH pressure (default)")
+    b.add_argument("--onenote-layout", choices=("single", "split"), default="single",
+                   help="OneNote page layout: 'single' stacks pages onto one continuous OneNote page (default); 'split' creates one OneNote page per StarNote page")
+    b.add_argument("--onenote-max-pages", type=int, default=50,
+                   help="Max StarNote pages per OneNote page when --onenote-layout=single (default: 50)")
     b.add_argument("--json", action="store_true")
     b.set_defaults(func=_cmd_batch)
 

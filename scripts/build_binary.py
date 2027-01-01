@@ -5,7 +5,7 @@ Build standalone binaries / desktop apps using PyInstaller:
   - Linux   : dist/inkbridge (CLI) and dist/inkbridge-gui (GUI)
 
 Usage:
-  pip install -e ".[dev]"
+  pip install -e ".[dev,onenote]"
   python scripts/build_binary.py [--cli-only | --gui-only]
 """
 

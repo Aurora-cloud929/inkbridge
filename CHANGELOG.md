@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.0 (2027-01-01)
+
+### Highlights — 5-Format, 20-Way Full Editable Ink Loop (OneNote Bidirectional!)
+- **OneNote Integrated into the Full 5-Way Loop (`hinote` ↔ `goodnotes` ↔ `notein` ↔ `starnote` ↔ `onenote`)**:
+  - Removed the StarNote-only gate: all 4 tablet note formats (Huawei Notes `.hinote`, GoodNotes 6 `.goodnotes`, Notein `.in`, StarNote `.note`) can now export directly to editable OneNote ISF handwriting (`.onenote.zip` import kits on macOS/Linux/Windows, or native `.one` sections via Windows desktop OneNote).
+  - Implemented `read_onenote()` supporting `.onenote.zip` kits (both `single` continuous-sheet and `split` per-page layouts) as well as standalone OneNote 2013 Page XML files, decoding Microsoft ISF strokes (coordinates, 0–1023 pressure, brush type, RGBA color, width), background images, and floating images back into InkBridge's unified IR for conversion to any of the other 4 formats.
+  - Added `--onenote-layout single|split` (default `single` continuous vertical stacking with automatic page/size chunking and smart JPEG/PNG compression) and per-page `page_rects` metadata in manifest for lossless round-trip geometry.
+- **CLI, GUI & Agent Skill Updated to 20-Way Matrix**:
+  - `inkbridge convert`, `inkbridge batch`, `inkbridge inspect`, `inkbridge verify`, and the Tkinter desktop GUI now all accept `.onenote.zip` and OneNote XML alongside `.hinote`, `.goodnotes`, `.in`, and `.note`.
+- **Tests**: Expanded test suite to **58 tests** covering all 20 conversion directions and the full **5-hop closed loop** (`hinote -> goodnotes -> notein -> starnote -> onenote -> hinote`).
+
 ## v0.2.1 (2026-12-06)
 
 ### Highlights — All 12 Directions Full True Pressure Fidelity

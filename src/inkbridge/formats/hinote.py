@@ -292,6 +292,7 @@ def read_hinote(
         note_id = ""
         default_bg = (1.0, 0.9804, 0.9176)
         pdf_attachments: Dict[str, bytes] = {}
+        bg_image_attachments: Dict[str, Tuple[str, bytes]] = {}
 
         if root_jhinotes:
             root = _read_jhinote(z, root_jhinotes[0]).get("customNoteContent", {})
@@ -308,7 +309,11 @@ def read_hinote(
                 fname = (att.get("filePath") or "").split("/")[-1]
                 zpath = f"files/{fname}"
                 if att_id and zpath in names:
-                    pdf_attachments[att_id] = z.read(zpath)
+                    raw_att = z.read(zpath)
+                    if raw_att.startswith(b"%PDF-"):
+                        pdf_attachments[att_id] = raw_att
+                    elif raw_att.startswith((b"\xff\xd8", b"\x89PNG\r\n\x1a\n")):
+                        bg_image_attachments[att_id] = (fname, raw_att)
 
         page_files = [n for n in names if n.startswith("pages/") and n.endswith(".jhinote")]
         raw_pages = []
@@ -387,9 +392,22 @@ def read_hinote(
                     thumb_bytes = z.read(f"files/{tfname}")
 
             pdf_bg = None
+            bg_image = None
             bkg_id = obj.get("bkgAttachmentId") or None
             if bkg_id and bkg_id in pdf_attachments:
                 pdf_bg = PdfBackground(pdf_id=bkg_id, page_index=int(obj.get("bkgAttachmentIndex") or 0))
+            elif include_images and bkg_id and bkg_id in bg_image_attachments:
+                bg_fname, bg_bytes = bg_image_attachments[bkg_id]
+                bg_image = ImageElement(
+                    filename=bg_fname,
+                    data=bg_bytes,
+                    x=0.0,
+                    y=0.0,
+                    w=hw_w,
+                    h=hw_h,
+                    angle_rad=0.0,
+                    z_order=-1,
+                )
 
             pages.append(
                 NotePage(
@@ -400,6 +418,7 @@ def read_hinote(
                     strokes=strokes,
                     images=images,
                     pdf_bg=pdf_bg,
+                    bg_image=bg_image,
                     thumbnail=thumb_bytes,
                 )
             )

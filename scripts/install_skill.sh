@@ -16,7 +16,7 @@ if [[ ! -f "${SKILL_SRC}" ]]; then
 fi
 
 echo "[1/2] Installing inkbridge Python package..."
-python3 -m pip install -e "${REPO_DIR}" || python3 -m pip install --no-build-isolation --no-deps -e "${REPO_DIR}"
+python3 -m pip install -e "${REPO_DIR}[onenote]" || python3 -m pip install --no-build-isolation --no-deps -e "${REPO_DIR}"
 
 echo "[2/2] Installing InkBridge skill into AI agent skill directories..."
 TARGETS=(

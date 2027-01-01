@@ -1,29 +1,55 @@
 # InkBridge
 
-**无损 12 向可编辑手写笔记互转工具 + 通用 AI Agent Skill**
-**Lossless 12-Way Editable Handwriting Notebook Converter & Universal AI Agent Skill**
+**无损 20 向可编辑手写笔记互转工具 + 通用 AI Agent Skill**
+**Lossless 20-Way Editable Handwriting Notebook Converter & Universal AI Agent Skill**
 
-> **华为笔记 (`.hinote`) ↔ GoodNotes 6 (`.goodnotes`) ↔ Notein 一笔记 (`.in`) ↔ StarNote (`.note`)**
-> 全部 4 种格式、12 个方向均保留：**压感矢量笔迹**（可套索、可橡皮擦、可改色） + **原生可编辑浮动图片**（可移动、缩放、旋转） + **无损矢量 PDF 底图**（按画布比例居中对齐，页边批注零裁切）。
+> **华为笔记 (`.hinote`) ↔ GoodNotes 6 (`.goodnotes`) ↔ Notein 一笔记 (`.in`) ↔ StarNote (`.note`) ↔ OneNote (`.onenote.zip` / `.one`)**
+> 全部 **5 种主流手写格式、20 个互转方向** 现已打通统一闭环：保留 **压感矢量笔迹**（可套索、可橡皮擦、可改色） + **原生可编辑浮动图片** + **底图完整对齐**（前 4 种格式互转保持无损矢量 PDF 底图，OneNote 方向自动完成 ISF 矢量墨迹编解码与底图转换）。
 
 ---
 
-## 核心能力矩阵 / 12-Way Fidelity Matrix
+## OneNote 双向可编辑墨迹互转（已融入 5 格式 20 向大循环）
 
-| 源格式 → 目标格式 | 压感矢量笔迹<br>Pressure Vector Strokes | 原生可编辑图片<br>Native Editable Images | 无损矢量 PDF 底图<br>Vector PDF Backgrounds |
+**v0.3.0 起，OneNote 不再限于单向导出**——华为笔记、GoodNotes 6、Notein、StarNote **任意格式均可转成 OneNote 可编辑 ISF 手写墨迹**，OneNote 导入包（`.onenote.zip`）及标准 OneNote 页面 XML 也可**反向转回任意其他 4 种格式**，完整跑通 5 跳闭环。
+
+```bash
+# 安装 PDF 底图与图片处理可选依赖
+python3 -m pip install -e '.[onenote]'
+
+# 任意格式 -> OneNote 可编辑墨迹导入包（默认 single 连续单页排版，也支持 --onenote-layout split 逐页）
+inkbridge convert "高数笔记.hinote" --to onenote -o "高数笔记.onenote.zip" --json
+inkbridge convert "课堂.goodnotes" --to onenote --pages 1-5 -o "课堂.onenote.zip" --json
+
+# OneNote 导入包 / OneNote XML -> 任意其他 4 种手写格式
+inkbridge convert "高数笔记.onenote.zip" --to goodnotes -o "高数笔记.goodnotes" --json
+inkbridge convert "高数笔记.onenote.zip" --to hinote -o "高数笔记.hinote" --json
+inkbridge convert "高数笔记.onenote.zip" --to starnote -o "高数笔记.note" --json
+
+# 批量转换整个文件夹（自动识别全部 5 种格式）
+inkbridge batch "原稿目录" --to onenote --recursive -o "输出目录" --json
+```
+
+在 **Mac / Linux** 上导出为 `.onenote.zip` 导入包后，解压到 Windows 本地文件夹双击 `Import.cmd` 即可通过桌面版 OneNote 生成原生 `.one` 分区；在安装了 **Windows 桌面版 OneNote** 的电脑上，可直接指定 `-o "课堂.one"` 一步输出原生分区文件：
+
+```powershell
+inkbridge convert "课堂.note" --to onenote -o "课堂.one" --json
+```
+
+- **笔迹保真**：墨迹以微软 ISF 原生矢量格式按笔编码/解码，压感归一到 `0–1023`，颜色、笔宽、荧光笔透明叠加完整保留，导入 OneNote 后可套索移动、单笔擦除和改色。
+- **排版模式**：默认 `--onenote-layout single` 将多页平滑拼接到 OneNote 连续长页（自动按页数与体积分片，避免超大课件触发同步限制）；也可指定 `--onenote-layout split` 一页对应一个 OneNote 页面。
+- **结构校验**：`inkbridge verify` 会校验包内 XML、ISF 笔画/点数、SHA-256 与图片数量；在 Windows 上也可通过 `Import-OneNote.ps1 -ValidateOnly` 预检 WPF 墨迹解码。
+
+## 核心能力矩阵 / 20-Way Fidelity Matrix
+
+| 源格式 ↔ 目标格式 | 压感矢量笔迹<br>Pressure Vector Strokes | 原生可编辑图片<br>Native Editable Images | 页面底图<br>Page Backgrounds |
 | --- | :---: | :---: | :---: |
-| **华为笔记 `.hinote` → GoodNotes 6 `.goodnotes`** | ✅ | ✅ | ✅ |
-| **华为笔记 `.hinote` → Notein `.in`** | ✅ | ✅ | ✅ |
-| **华为笔记 `.hinote` → StarNote `.note`** | ✅ | ✅ | ✅ |
-| **GoodNotes 6 `.goodnotes` → 华为笔记 `.hinote`** | ✅ | ✅ | ✅ |
-| **GoodNotes 6 `.goodnotes` → Notein `.in`** | ✅ | ✅ | ✅ |
-| **GoodNotes 6 `.goodnotes` → StarNote `.note`** | ✅ | ✅ | ✅ |
-| **Notein `.in` → GoodNotes 6 `.goodnotes`** | ✅ | ✅ | ✅ |
-| **Notein `.in` → 华为笔记 `.hinote`** | ✅ | ✅ | ✅ |
-| **Notein `.in` → StarNote `.note`** | ✅ | ✅ | ✅ |
-| **StarNote `.note` → 华为笔记 `.hinote`** | ✅ | ✅ | ✅ |
-| **StarNote `.note` → GoodNotes 6 `.goodnotes`** | ✅ | ✅ | ✅ |
-| **StarNote `.note` → Notein `.in`** | ✅ | ✅ | ✅ |
+| **华为笔记 `.hinote` ↔ GoodNotes 6 `.goodnotes`** | ✅ | ✅ | ✅ 无损矢量 PDF |
+| **华为笔记 `.hinote` ↔ Notein `.in`** | ✅ | ✅ | ✅ 无损矢量 PDF |
+| **华为笔记 `.hinote` ↔ StarNote `.note`** | ✅ | ✅ | ✅ 无损矢量 PDF |
+| **GoodNotes 6 `.goodnotes` ↔ Notein `.in`** | ✅ | ✅ | ✅ 无损矢量 PDF |
+| **GoodNotes 6 `.goodnotes` ↔ StarNote `.note`** | ✅ | ✅ | ✅ 无损矢量 PDF |
+| **Notein `.in` ↔ StarNote `.note`** | ✅ | ✅ | ✅ 无损矢量 PDF |
+| **以上任意 4 种格式 ↔ OneNote (`.onenote.zip` / `.one`)** | ✅ 微软原生 ISF | ✅ 独立可编辑对象 | ✅ 高清底图对齐 |
 
 > **StarNote (`.note`) 技术说明**：
 > - **真压感 + 单图层原生可编辑**：已破译并实机验证 StarNote 采样点 `f4` 的大端序 `>bbH` 布局（`int8 tilt_x, int8 tilt_y, uint16 pressure 0..32767`）及压感钢笔类型 `kind=5`（圆珠笔 `kind=2`）；默认写入单图层 `layer=0`（图片置于底层、墨迹在上层），导入 StarNote 后即可直接套索拖动、改色与擦除。

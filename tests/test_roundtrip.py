@@ -221,12 +221,20 @@ class TestSixWayConversion(unittest.TestCase):
         p3 = doc.pages[2]
         self.assertGreater(p3.width, p3.height, f"{label}: page 3 should remain landscape ({p3.width}x{p3.height})")
         self.assertEqual(len(p3.strokes), 1, f"{label}: page 3 stroke count")
-        self.assertEqual(len(p3.images), 1, f"{label}: page 3 image count")
         if check_pdf_pages:
+            self.assertEqual(len(p3.images), 1, f"{label}: page 3 image count")
             self.assertIsNotNone(p3.pdf_bg, f"{label}: page 3 missing PDF background")
             self.assertGreaterEqual(len(doc.pdf_attachments), 1, f"{label}: missing PDF attachment bytes")
             for pdf_bytes in doc.pdf_attachments.values():
                 self.assertGreaterEqual(pdf_page_count(pdf_bytes), 1)
+        else:
+            # After rasterizing PDF backgrounds (e.g., through OneNote), the background
+            # is preserved either as bg_image or as a bottom-layer image element alongside img2.
+            self.assertEqual(
+                len(p3.images) + int(p3.bg_image is not None),
+                2,
+                f"{label}: page 3 expected rasterized bg + floating image (images={len(p3.images)}, bg_image={p3.bg_image is not None})",
+            )
 
     def test_all_four_native_write_read_verify(self) -> None:
         for fmt in ("hinote", "goodnotes", "notein", "starnote"):
@@ -286,6 +294,47 @@ class TestSixWayConversion(unittest.TestCase):
 
         final_doc = read_document(p_hw2, fmt="hinote")
         self._assert_doc_fidelity(final_doc, "4-hop-chain", check_pressure=True)
+
+    def test_five_format_20way_and_full_closed_loop(self) -> None:
+        """Full 5-format 20-way matrix and 5-hop closed loop including OneNote (.onenote.zip)."""
+        import importlib.util
+        if not (importlib.util.find_spec("pypdfium2") and importlib.util.find_spec("PIL")):
+            self.skipTest("requires inkbridge[onenote] (pypdfium2 + PIL)")
+
+        formats = ("hinote", "goodnotes", "notein", "starnote", "onenote")
+        seeds = {}
+        for fmt in formats:
+            p = self.tmp / f"seed5_{fmt}{FORMAT_EXTENSIONS[fmt]}"
+            write_document(self.doc, p, target_format=fmt)
+            seeds[fmt] = p
+
+        # Test all 8 new OneNote directions (4 into OneNote + 4 out of OneNote)
+        for other in ("hinote", "goodnotes", "notein", "starnote"):
+            to_one = self.tmp / f"m_{other}_to_one.onenote.zip"
+            r1 = convert(seeds[other], "onenote", to_one, verify=True, onenote_options={"layout": "single"})
+            self.assertTrue(r1["ok"] and r1["verify"]["ok"], f"{other}->onenote failed: {r1}")
+            doc_one = read_document(to_one, fmt="onenote")
+            self._assert_doc_fidelity(doc_one, f"{other}->onenote", check_pdf_pages=False, check_pressure=True)
+
+            from_one = self.tmp / f"m_one_to_{other}{FORMAT_EXTENSIONS[other]}"
+            r2 = convert(seeds["onenote"], other, from_one, verify=True)
+            self.assertTrue(r2["ok"] and r2["verify"]["ok"], f"onenote->{other} failed: {r2}")
+            doc_back = read_document(from_one, fmt=other)
+            self._assert_doc_fidelity(doc_back, f"onenote->{other}", check_pdf_pages=False, check_pressure=True)
+
+        # Full 5-hop closed loop: hinote -> goodnotes -> notein -> starnote -> onenote -> hinote
+        chain = [
+            (seeds["hinote"], "goodnotes", self.tmp / "loop5_1.goodnotes"),
+            (self.tmp / "loop5_1.goodnotes", "notein", self.tmp / "loop5_2.in"),
+            (self.tmp / "loop5_2.in", "starnote", self.tmp / "loop5_3.note"),
+            (self.tmp / "loop5_3.note", "onenote", self.tmp / "loop5_4.onenote.zip"),
+            (self.tmp / "loop5_4.onenote.zip", "hinote", self.tmp / "loop5_5.hinote"),
+        ]
+        for src_p, dst_fmt, dst_p in chain:
+            res = convert(src_p, dst_fmt, dst_p, verify=True)
+            self.assertTrue(res["ok"] and res["verify"]["ok"], f"5-hop step -> {dst_fmt} failed: {res}")
+        final5 = read_document(self.tmp / "loop5_5.hinote", fmt="hinote")
+        self._assert_doc_fidelity(final5, "5-hop-closed-loop", check_pdf_pages=False, check_pressure=True)
 
     def test_cli_json_commands(self) -> None:
         seed = self.tmp / "cli_seed.hinote"

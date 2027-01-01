@@ -24,3 +24,8 @@ Thumbs.db
 *.in
 test_outputs/
 release_out/
+
+*.one
+*.onenote.zip
+*.note
+!src/inkbridge/formats/starnote/shell.note

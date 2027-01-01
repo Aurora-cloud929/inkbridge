@@ -22,9 +22,9 @@ def main() -> int:
         return 1
 
     root = tk.Tk()
-    root.title(f"InkBridge v{__version__} — 华为笔记 ↔ GoodNotes 6 ↔ Notein ↔ StarNote")
-    root.geometry("760x540")
-    root.minsize(680, 480)
+    root.title(f"InkBridge v{__version__} — 华为笔记 ↔ GoodNotes 6 ↔ Notein ↔ StarNote ↔ OneNote")
+    root.geometry("890x550")
+    root.minsize(830, 480)
 
     files_var: List[Path] = []
     out_dir_var = tk.StringVar(value="")
@@ -56,13 +56,14 @@ def main() -> int:
 
     def add_files() -> None:
         chosen = filedialog.askopenfilenames(
-            title="选择笔记文件 (.hinote / .goodnotes / .in / .note)",
+            title="选择笔记文件 (.hinote / .goodnotes / .in / .note / .onenote.zip)",
             filetypes=[
-                ("Supported Notebooks", "*.hinote *.hinote.bin *.goodnotes *.in *.note"),
+                ("Supported Notebooks", "*.hinote *.hinote.bin *.goodnotes *.in *.note *.onenote.zip *.xml"),
                 ("Huawei Notes", "*.hinote *.hinote.bin"),
                 ("GoodNotes 6", "*.goodnotes"),
                 ("Notein", "*.in"),
                 ("StarNote", "*.note"),
+                ("OneNote Kit / XML", "*.onenote.zip *.xml"),
                 ("All Files", "*.*"),
             ],
         )
@@ -77,8 +78,8 @@ def main() -> int:
         if not folder:
             return
         for p in sorted(Path(folder).rglob("*")):
-            if p.is_file() and any(
-                p.name.lower().endswith(suf) for suf in (".hinote", ".hinote.bin", ".goodnotes", ".in", ".note")
+            if not p.name.startswith("._") and p.is_file() and any(
+                p.name.lower().endswith(suf) for suf in (".onenote.zip", ".hinote", ".hinote.bin", ".goodnotes", ".in", ".note")
             ):
                 if p not in files_var:
                     files_var.append(p)
@@ -111,11 +112,13 @@ def main() -> int:
             err_n = 0
             ext = FORMAT_EXTENSIONS[target_fmt]
             enqueue(f"=== 开始转换 ({len(selected)} 个文件 -> {target_fmt}) ===")
+            if target_fmt == "onenote":
+                enqueue("已导出为 OneNote 可编辑墨迹导入包 (.onenote.zip)。在 Windows 解压运行 Import.cmd 即可生成原生 .one 分区，也可直接转回其他 4 种格式。")
             for idx, src in enumerate(selected, 1):
                 try:
                     src_fmt = detect_format(src)
                     stem = src.name
-                    for suf in (".hinote.bin", ".hinote", ".goodnotes", ".note", ".in"):
+                    for suf in (".onenote.zip", ".hinote.bin", ".hinote", ".goodnotes", ".note", ".in", ".xml"):
                         if stem.lower().endswith(suf):
                             stem = stem[: -len(suf)]
                             break
@@ -140,6 +143,8 @@ def main() -> int:
                         f"页={st['pages']} 笔画={st['strokes']} 图={st['images']} PDF底图={st['pdf_bg_pages']} "
                         f"({st['size_mb']} MB, {res['elapsed_s']}s)"
                     )
+                    for warning in res["warnings"]:
+                        enqueue(f"  {warning}")
                     ok_n += 1
                 except Exception as exc:
                     enqueue(f"[{idx}/{len(selected)}] ERR {src.name}: {exc}")
@@ -155,7 +160,7 @@ def main() -> int:
     top.pack(fill="x", **pad)
     ttk.Label(
         top,
-        text="InkBridge — 可编辑矢量笔迹 + 原生浮动图片 + 无损矢量 PDF 底图 4 格式 12 向互转",
+        text="InkBridge — 五大主流手写笔记 20 向可编辑墨迹互转（华为笔记 ↔ GoodNotes 6 ↔ Notein ↔ StarNote ↔ OneNote）",
         font=("Helvetica", 12, "bold"),
     ).pack(anchor="w")
 
@@ -181,6 +186,7 @@ def main() -> int:
         ("华为笔记 (.hinote)", "hinote"),
         ("Notein 一笔记 (.in)", "notein"),
         ("StarNote (.note)", "starnote"),
+        ("OneNote 导入包", "onenote"),
     ):
         ttk.Radiobutton(row1, text=label, value=val, variable=target_var).pack(side="left", padx=8)
 

@@ -10,6 +10,7 @@ from ..ir import NoteDocument
 from .goodnotes import read_goodnotes, verify_goodnotes, write_goodnotes
 from .hinote import read_hinote, verify_hinote, write_hinote
 from .notein import read_notein, verify_notein, write_notein
+from .onenote import MANIFEST, NS as ONENOTE_NS, read_onenote, verify_onenote, write_onenote
 from .starnote import read_starnote, verify_starnote, write_starnote
 
 FORMAT_EXTENSIONS = {
@@ -17,6 +18,7 @@ FORMAT_EXTENSIONS = {
     "goodnotes": ".goodnotes",
     "notein": ".in",
     "starnote": ".note",
+    "onenote": ".onenote.zip",
 }
 
 FORMAT_ALIASES = {
@@ -37,6 +39,10 @@ FORMAT_ALIASES = {
     "boox": "starnote",
     "onyx": "starnote",
     ".note": "starnote",
+    "onenote": "onenote",
+    "one": "onenote",
+    ".onenote.zip": "onenote",
+    ".one": "onenote",
 }
 
 
@@ -44,13 +50,15 @@ def normalize_format(fmt: str) -> str:
     key = fmt.strip().lower()
     if key not in FORMAT_ALIASES:
         raise ValueError(
-            f"Unsupported format {fmt!r}. Supported: hinote, goodnotes, notein, starnote")
+            f"Unsupported format {fmt!r}. Supported: hinote, goodnotes, notein, starnote, onenote")
     return FORMAT_ALIASES[key]
 
 
 def detect_format(path: Path) -> str:
     """Detect notebook format from extension and ZIP archive contents."""
     low = path.name.lower()
+    if low.endswith(".onenote.zip"):
+        return "onenote"
     if low.endswith(".hinote") or low.endswith(".hinote.bin"):
         return "hinote"
     if low.endswith(".goodnotes"):
@@ -59,10 +67,16 @@ def detect_format(path: Path) -> str:
         return "notein"
     if low.endswith(".note"):
         return "starnote"
+    if low.endswith(".xml") and path.is_file():
+        head = path.read_bytes()[:2048]
+        if ONENOTE_NS.encode("ascii") in head:
+            return "onenote"
 
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path, "r") as z:
             names = set(z.namelist())
+            if MANIFEST in names:
+                return "onenote"
             if "schema.pb" in names and "index.events.pb" in names:
                 return "goodnotes"
             if "note_meta.json" in names or any(n.startswith("note_database_") for n in names):
@@ -91,6 +105,8 @@ def read_document(
         return read_notein(path, page_filter=page_filter, include_images=include_images)
     if src_fmt == "starnote":
         return read_starnote(path, page_filter=page_filter, include_images=include_images)
+    if src_fmt == "onenote":
+        return read_onenote(path, page_filter=page_filter, include_images=include_images)
     raise ValueError(f"Unsupported source format: {src_fmt}")
 
 
@@ -102,10 +118,15 @@ def write_document(
     stroke_mode: str = "vector",
     image_mode: str = "native",
     starnote_options: Optional[dict] = None,
+    onenote_options: Optional[dict] = None,
+    verify_kit: bool = True,
 ) -> dict:
     dst_fmt = normalize_format(target_format)
     starnote_options = dict(starnote_options or {})
-    if dst_fmt == "hinote":
+    onenote_options = dict(onenote_options or {})
+    if dst_fmt == "onenote":
+        res = write_onenote(doc, out_path, verify=verify_kit, **onenote_options)
+    elif dst_fmt == "hinote":
         res = write_hinote(doc, out_path)
     elif dst_fmt == "goodnotes":
         res = write_goodnotes(doc, out_path, stroke_mode=stroke_mode, image_mode=image_mode)
@@ -124,7 +145,9 @@ def write_document(
 
 def verify_document(path: Path, *, fmt: Optional[str] = None) -> dict:
     f = normalize_format(fmt) if fmt else detect_format(path)
-    if f == "hinote":
+    if f == "onenote":
+        res = verify_onenote(path)
+    elif f == "hinote":
         res = verify_hinote(path)
     elif f == "goodnotes":
         res = verify_goodnotes(path)
